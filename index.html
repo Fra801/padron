@@ -443,7 +443,9 @@ async function modoCalle(regenerar){
     if (pedido !== callesPedido) return;
     sel.innerHTML = '<option value="">Todas las calles</option>' +
       calles.map(c => `<option value="${esc(c)}">${esc(String(c).trim())}</option>`).join("");
-    msg.textContent = calles.length ? `${calles.length} calles en esta localidad.` : "No hay calles cargadas para esta localidad.";
+    msg.innerHTML = esc(calles.length ? `${calles.length} calles en esta localidad.` : "No hay calles cargadas para esta localidad.") +
+      ' <button type="button" class="linkbtn" id="callesBtn">Actualizar calles</button>';
+    $("callesBtn").onclick = () => { delete CALLES[loc]; modoCalle(true); };
   } catch (e) {
     if (pedido !== callesPedido) return;
     sel.innerHTML = '<option value="">Todas las calles</option>';
