@@ -148,12 +148,16 @@
       </button>
 
       <div class="adv" id="adv">
-        <p class="hint">Completá al menos <b>apellido</b>, <b>nombre</b> o <b>calle</b>. Edad, sexo y localidad sirven para acotar.</p>
+        <p class="hint">Completá al menos <b>apellido</b>, <b>nombre</b> o <b>calle</b>. Edad, sexo y localidad sirven para acotar. Si elegís una localidad, la calle se elige de una lista.</p>
         <div class="grid2">
           <div class="f"><label>Apellido/s</label><input id="qApellido" autocomplete="off"></div>
           <div class="f"><label>Nombre/s</label><input id="qNombre" autocomplete="off"></div>
         </div>
-        <div class="f" style="margin-top:12px"><label>Calle</label><input id="qDom" autocomplete="off" placeholder="Escribí cómo empieza el nombre de la calle"></div>
+        <div class="f" style="margin-top:12px"><label>Calle</label>
+          <input id="qDom" autocomplete="off" placeholder="Escribí cómo empieza el nombre de la calle">
+          <select id="qCalle" hidden><option value="">Todas las calles</option></select>
+          <div class="hint" id="callesMsg" style="margin:6px 0 0"></div>
+        </div>
         <div class="sep">Acotar resultados</div>
         <div class="grid2">
           <div class="f"><label>Edad desde</label><select id="qEdadMin"></select></div>
@@ -298,6 +302,7 @@ function aplicarDefectos(){
   ajustarEdadMax();
   $("qLoc").value = "";
   $("qSexo").value = "";
+  modoCalle();
 }
 let autoListasIntentado = false;
 
@@ -310,6 +315,7 @@ function aplicarListas(d){
   $("qLoc").innerHTML = '<option value="">Todas</option>' +
     locs.map(l => `<option value="${esc(l)}">${esc(String(l).trim())}</option>`).join("");
   $("qLoc").value = "";
+  modoCalle();
   actualizarMsgFiltros();
   $("filtrosBtn").textContent = "Actualizar listas";
 }
@@ -380,7 +386,80 @@ async function generarListas(){
     btn.disabled = false;
   }
 }
-$("filtrosBtn").onclick = generarListas;
+$("filtrosBtn").onclick = async () => {
+  const loc = $("qLoc").value;
+  await generarListas();
+  // Si había una localidad elegida, se vuelve a elegir y se rehace su lista de calles.
+  if (loc && LISTAS.localidad.includes(loc)){ $("qLoc").value = loc; delete CALLES[loc]; await modoCalle(true); }
+};
+
+/* ---------- Calles por localidad ----------
+   Con una localidad elegida, la calle se elige de un desplegable alfabético con las calles de esa localidad.
+   La lista se arma una vez por localidad (~1 lectura por calle distinta) y se guarda en meta/calles_<localidad>. */
+const CALLES = {};          // caché en memoria: localidad -> [calles]
+let callesPedido = 0;       // para descartar respuestas viejas si se cambia de localidad rápido
+const idCalles = loc => "calles_" + encodeURIComponent(String(loc).trim()).slice(0, 1400);
+const ordenAlfa = arr => [...new Set(arr)].sort((a, b) =>
+  String(a).trim().localeCompare(String(b).trim(), "es", { sensitivity: "base", numeric: true }));
+
+async function callesDeLocalidad(loc, msg, regenerar){
+  if (!regenerar && CALLES[loc]) return CALLES[loc];
+  const ref = doc(db, "meta", idCalles(loc));
+  if (!regenerar){
+    const s = await getDoc(ref);
+    if (s.exists() && Array.isArray(s.data().calles)) return (CALLES[loc] = ordenAlfa(s.data().calles));
+  }
+  // Recorre las calles distintas de la localidad saltando de una a la siguiente (usa el índice calle + localidad).
+  const out = [];
+  let ultima = "";
+  while (out.length < 5000){
+    const s = await getDocs(query(collection(db, COLECCION), where("localidad", "==", loc),
+      where("calle", ">", ultima), orderBy("calle"), limit(1)));
+    if (s.empty) break;
+    ultima = s.docs[0].data().calle;
+    if (typeof ultima !== "string") break;
+    if (ultima.trim()) out.push(ultima);
+    msg.textContent = `Armando la lista de calles… ${out.length}`;
+  }
+  const calles = ordenAlfa(out);
+  try { await setDoc(ref, { localidad: loc, calles }); } catch (e) { /* si no se pudo guardar, igual se usa en esta sesión */ }
+  return (CALLES[loc] = calles);
+}
+
+async function modoCalle(regenerar){
+  const loc = $("qLoc").value, sel = $("qCalle"), msg = $("callesMsg");
+  const pedido = ++callesPedido;
+  msg.textContent = "";
+  if (!loc){
+    sel.hidden = true; $("qDom").hidden = false;
+    sel.innerHTML = '<option value="">Todas las calles</option>';
+    return;
+  }
+  $("qDom").hidden = true; $("qDom").value = "";
+  sel.hidden = false; sel.disabled = true;
+  sel.innerHTML = '<option value="">Cargando calles…</option>';
+  try {
+    const calles = await callesDeLocalidad(loc, msg, regenerar);
+    if (pedido !== callesPedido) return;
+    sel.innerHTML = '<option value="">Todas las calles</option>' +
+      calles.map(c => `<option value="${esc(c)}">${esc(String(c).trim())}</option>`).join("");
+    msg.textContent = calles.length ? `${calles.length} calles en esta localidad.` : "No hay calles cargadas para esta localidad.";
+  } catch (e) {
+    if (pedido !== callesPedido) return;
+    sel.innerHTML = '<option value="">Todas las calles</option>';
+    renderErrorCalles(e);
+  } finally {
+    if (pedido === callesPedido) sel.disabled = false;
+  }
+}
+function renderErrorCalles(e){
+  const m = String(e.message || e).match(/https:\/\/console\.firebase\.google\.com\S+/);
+  if (e.code === "failed-precondition" && m){
+    $("callesMsg").innerHTML = 'Para listar las calles hace falta un índice (calle + localidad). <a target="_blank" rel="noopener" href="' +
+      esc(m[0].replace(/[.,)]+$/, "")) + '">Crear índice</a>, esperar 1–2 minutos y volver a elegir la localidad.';
+  } else $("callesMsg").textContent = "No se pudieron cargar las calles: " + (e.message || e);
+}
+$("qLoc").addEventListener("change", () => modoCalle());
 
 /* ---------- Búsqueda avanzada (toggle) ---------- */
 $("advToggle").onclick = () => {
@@ -417,6 +496,13 @@ async function porPrefijo(campo, prefijo, max, localidad){
   return snap.docs.map(mapDoc);
 }
 
+async function porCalleExacta(calle, localidad, max){
+  const snap = await getDocs(query(collection(db, COLECCION),
+    where("localidad", "==", localidad), where("calle", "==", calle), limit(max)));
+  return snap.docs.map(mapDoc).sort((a, b) =>
+    (Number(digitos(a.domNum)) || 0) - (Number(digitos(b.domNum)) || 0) || up(a.apellido).localeCompare(up(b.apellido), "es"));
+}
+
 async function buscarDNI(){
   const v = $("dni").value.replace(/[.\s-]/g, "");
   if (!v) return;
@@ -428,8 +514,9 @@ async function buscarDNI(){
 }
 
 async function buscarAvanzada(){
-  const ap = up($("qApellido").value), no = up($("qNombre").value), dom = up($("qDom").value);
   const loc = $("qLoc").value;
+  const calleSel = loc ? $("qCalle").value : "";   // calle elegida del desplegable (valor exacto de la base)
+  const ap = up($("qApellido").value), no = up($("qNombre").value), dom = loc ? up(calleSel) : up($("qDom").value);
   const sexo = $("qSexo").value;
   const eMin = $("qEdadMin").value !== "" ? parseInt($("qEdadMin").value, 10) : -Infinity;
   const eMax = $("qEdadMax").value !== "" ? parseInt($("qEdadMax").value, 10) :  Infinity;
@@ -441,12 +528,15 @@ async function buscarAvanzada(){
   try {
     // Se consulta por el campo que haya cargado (apellido, luego nombre, luego calle); el resto se filtra acá.
     // La calle se busca por prefijo: hay que escribirla como empieza en la base (ej. "BELGRANO").
+    // Con la calle elegida del desplegable se busca exactamente esa calle.
     let rows = ap ? await porPrefijo("apellido", ap, TOPE, loc)
              : no ? await porPrefijo("nombre", no, TOPE, loc)
+             : calleSel ? await porCalleExacta(calleSel, loc, TOPE)
              :      await porPrefijo("calle", dom, TOPE, loc);
     const llegoAlTope = rows.length >= TOPE;
     if (ap && no) rows = rows.filter(r => up(r.nombre).startsWith(no));
-    if (dom && (ap || no)) rows = rows.filter(r => up(r.calle).includes(dom));
+    if (calleSel && (ap || no)) rows = rows.filter(r => r.calle === calleSel);
+    else if (dom && (ap || no)) rows = rows.filter(r => up(r.calle).includes(dom));
     if (sexo) rows = rows.filter(r => up(r.sexo) === sexo);
     if (eMin !== -Infinity || eMax !== Infinity){
       // Si no se pudo saber la edad (sin fecha de nacimiento), no se descarta a la persona.
@@ -459,7 +549,7 @@ async function buscarAvanzada(){
 $("dniBtn").onclick = buscarDNI;
 $("dni").addEventListener("keydown", e => { if (e.key === "Enter") buscarDNI(); });
 $("advBtn").onclick = buscarAvanzada;
-["qApellido","qNombre","qDom","qEdadMin","qEdadMax","qSexo","qLoc"].forEach(i =>
+["qApellido","qNombre","qDom","qCalle","qEdadMin","qEdadMax","qSexo","qLoc"].forEach(i =>
   $(i).addEventListener("keydown", e => { if (e.key === "Enter") buscarAvanzada(); }));
 
 /* ---------- Render resultados ---------- */
@@ -523,6 +613,9 @@ function campo(key, label, editando, opts = {}){
   if (!editando){
     const v = actual[key];
     if (vacio(key, v)) return "";   // los campos sin datos no se muestran
+    // "¿Vive?" no se muestra si no hay apellido ni nombre de ese padre/madre.
+    if (key === "padreVive" && vacio("", actual.apellidoPadre) && vacio("", actual.nombresPadre)) return "";
+    if (key === "madreVive" && vacio("", actual.apellidoMadre) && vacio("", actual.nombresMadre)) return "";
     return `<div class="${opts.full ? "full" : ""}"><label>${label}</label><div class="v">${esc(v)}</div></div>`;
   }
   const val = vacio(key, actual[key]) ? "" : actual[key];
