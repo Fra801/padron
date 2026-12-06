@@ -38,6 +38,8 @@ El formulario (alta y edición) ofrece desplegables de **tipo de documento, loca
 
 Se guardan en el documento `meta/filtros` (`localidades`, `departamentos`, `provincias`, `tiposDoc`) y se generan desde la propia app: la primera vez que faltan se arman solas, y después, en *Búsqueda avanzada*, tocar **Actualizar listas** cuando aparezcan valores nuevos en la base. Cuesta aproximadamente una lectura por valor distinto, no por persona.
 
+Al elegir la **localidad** en el formulario se completan solos el **departamento** y la **provincia**, con los que ya tienen otras personas de esa localidad en la base (se pueden cambiar a mano).
+
 Si una persona ya tiene un valor que no figura en la lista, la ficha lo conserva al editar. En un registro nuevo hay que elegir el tipo de documento.
 
 ## Índices de Firestore

@@ -666,6 +666,8 @@ function renderFicha(editando){
   if (editando){
     $("cancelarBtn").onclick = () => actual.id ? abrirRegistro(actual.id) : ($("fichaCard").hidden = true);
     $("guardarBtn").onclick = guardar;
+    const selLoc = $("ficha").querySelector('[data-key="localidad"]');
+    if (selLoc) selLoc.addEventListener("change", () => completarDeptoProvincia(selLoc.value));
     const f = $("ficha").querySelector('[data-key="fnac"]');
     f.addEventListener("change", () => {
       const e = calcularEdad(f.value);
@@ -673,6 +675,45 @@ function renderFicha(editando){
     });
   } else {
     $("editarBtn").onclick = () => renderFicha(true);
+  }
+}
+
+/* Al elegir la localidad en el formulario se completan solos el departamento y la provincia,
+   tomando los que ya tienen otras personas de esa localidad en la base. */
+const DEPTO_DE = {};   // caché: localidad -> { depto, provincia }
+async function deptoProvinciaDe(loc){
+  if (DEPTO_DE[loc]) return DEPTO_DE[loc];
+  const snap = await getDocs(query(collection(db, COLECCION), where("localidad", "==", loc), limit(25)));
+  const masComun = campo => {
+    const n = {};
+    snap.docs.forEach(d => { const v = d.data()[campo]; if (typeof v === "string" && v.trim()) n[v] = (n[v] || 0) + 1; });
+    return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || "";
+  };
+  const r = { depto: masComun("depto"), provincia: masComun("provincia") };
+  // La provincia es siempre la misma: si no salió de la base, se usa la única de la lista.
+  if (!r.provincia && LISTAS.provincia.length === 1) r.provincia = LISTAS.provincia[0];
+  if (r.depto || r.provincia) DEPTO_DE[loc] = r;
+  return r;
+}
+function elegirEnSelect(sel, valor){
+  if (!sel || !valor) return;
+  if (![...sel.options].some(o => o.value === valor)){
+    const o = document.createElement("option"); o.value = valor; o.textContent = String(valor).trim(); sel.appendChild(o);
+  }
+  sel.value = valor;
+}
+async function completarDeptoProvincia(loc){
+  if (!loc) return;
+  const st = $("fstatus");
+  try {
+    const { depto, provincia } = await deptoProvinciaDe(loc);
+    const selLoc = $("ficha").querySelector('[data-key="localidad"]');
+    if (!selLoc || selLoc.value !== loc) return;   // se cambió de localidad mientras buscaba
+    elegirEnSelect($("ficha").querySelector('[data-key="depto"]'), depto);
+    elegirEnSelect($("ficha").querySelector('[data-key="provincia"]'), provincia);
+    if (!depto && st){ st.textContent = "No encontré el departamento de esa localidad: elegilo a mano."; st.className = "status"; }
+  } catch (e) {
+    if (st){ st.textContent = "No se pudo completar el departamento: " + (e.message || e); st.className = "status err"; }
   }
 }
 
