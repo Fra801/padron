@@ -18,7 +18,8 @@ La `apiKey` de Firebase en un sitio web **no es secreta**. Lo que protege los da
 
 - **Principal**: por DNI (prefijo).
 - **Avanzada**: apellido, nombre y/o calle (al menos uno), más edad desde/hasta, sexo (M/F) y localidad (desplegables) para acotar.
-- **Calle**: se busca por prefijo, así que hay que escribirla como empieza en la base (ej. `BELGRANO`). Si se combina con apellido o nombre, en cambio, busca el texto en cualquier parte del nombre de la calle.
+- **Calle**: si se eligió una **localidad**, la calle se elige de un desplegable alfabético con las calles de esa localidad y se busca exactamente esa calle (resultados ordenados por número). Sin localidad, se escribe y se busca por prefijo, así que hay que escribirla como empieza en la base (ej. `BELGRANO`); si se combina con apellido o nombre, busca el texto en cualquier parte del nombre de la calle.
+- **Lista de calles**: se arma la primera vez que se elige cada localidad (~1 lectura por calle distinta) y queda guardada en `meta/calles_<localidad>`. Con una localidad elegida, **Actualizar listas** también rehace sus calles.
 - Los datos se buscan en MAYÚSCULAS, tal cual están en la base.
 
 ## Datos y colección
@@ -29,13 +30,15 @@ Campos: apellido, nombre, sexo, apodo, tipoDoc, numDoc, fnac, ffall, edad, barri
 
 ## Ficha
 
-En la ficha **solo se muestran los campos que tienen datos** (y las secciones que tengan al menos uno). Al tocar *Editar* aparecen todos los campos para poder completarlos. Al crear un registro nuevo, el ID es el número de documento.
+En la ficha **solo se muestran los campos que tienen datos** (y las secciones que tengan al menos uno). El *¿Vive?* del padre o de la madre no se muestra si no hay apellido ni nombre de esa persona. Al tocar *Editar* aparecen todos los campos para poder completarlos. Al crear un registro nuevo, el ID es el número de documento.
 
 ## Listas desplegables
 
 El formulario (alta y edición) ofrece desplegables de **tipo de documento, localidad, departamento y provincia**, con los valores que ya existen en la base. Las búsquedas usan la misma lista de localidades. La edad va de 0 a 110, y "Edad hasta" arranca un año después de "Edad desde".
 
 Se guardan en el documento `meta/filtros` (`localidades`, `departamentos`, `provincias`, `tiposDoc`) y se generan desde la propia app: la primera vez que faltan se arman solas, y después, en *Búsqueda avanzada*, tocar **Actualizar listas** cuando aparezcan valores nuevos en la base. Cuesta aproximadamente una lectura por valor distinto, no por persona.
+
+Al elegir la **localidad** en el formulario se completan solos el **departamento** y la **provincia**, con los que ya tienen otras personas de esa localidad en la base (se pueden cambiar a mano).
 
 Si una persona ya tiene un valor que no figura en la lista, la ficha lo conserva al editar. En un registro nuevo hay que elegir el tipo de documento.
 
