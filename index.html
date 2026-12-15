@@ -221,10 +221,10 @@ const CAMPOS_HIJOS = NUM_HIJOS.flatMap(n => ["apellidoHijo" + n, "nombresHijo" +
 const KEYS = ["apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","edad",
   "barrio","modulo","escalera","calle","domNum","piso","domDepto","localidad","depto","provincia",
   "apellidoPadre","nombresPadre","padreVive","apellidoMadre","nombresMadre","madreVive",
-  ...CAMPOS_HIJOS,"profesion","telefono","obs"];
+  ...CAMPOS_HIJOS,"profesion","telefono","obs","modalidad"];
 const CAMPOS_MAYUS = ["apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto",
   "localidad","depto","provincia","apellidoPadre","nombresPadre","apellidoMadre","nombresMadre",
-  ...CAMPOS_HIJOS,"profesion"];
+  ...CAMPOS_HIJOS,"profesion","modalidad"];
 const OPC_VIVE = ["SI","NO"];
 // Secciones de la ficha. En la vista solo se muestran los campos con datos; al editar aparecen todos.
 const SECCIONES = [
@@ -236,7 +236,7 @@ const SECCIONES = [
   { t: "Padre", c: [["apellidoPadre","Apellido/s"],["nombresPadre","Nombre/s"],["padreVive","¿Vive?"]] },
   { t: "Madre", c: [["apellidoMadre","Apellido/s"],["nombresMadre","Nombre/s"],["madreVive","¿Vive?"]] },
   { t: "Hijos", c: NUM_HIJOS.flatMap(n => [["apellidoHijo" + n, "Apellido/s hijo/a " + n], ["nombresHijo" + n, "Nombre/s hijo/a " + n]]) },
-  { t: "Otros datos", c: [["profesion","Profesión"],["telefono","Teléfono"],["obs","Observaciones",{full:true,area:true}]] },
+  { t: "Otros datos", c: [["profesion","Profesión"],["telefono","Teléfono"],["modalidad","Modalidad delictiva"],["obs","Observaciones",{full:true,area:true}]] },
 ];
 
 const app = initializeApp(firebaseConfig);
@@ -266,7 +266,7 @@ onAuthStateChanged(auth, user => {
   $("loginCard").hidden = !!user;
   $("app").hidden = !user;
   $("userBox").hidden = !user;
-  if (user) { $("userMail").textContent = user.email; cargarFiltros(); }
+  if (user) { $("userMail").textContent = user.email; cargarFiltros(); cargarModalidades(); }
   else { limpiarPantalla(); }
 });
 
@@ -654,6 +654,13 @@ function campo(key, label, editando, opts = {}){
     return `<div class="${opts.full ? "full" : ""}"><label>${label}</label><div class="v">${esc(v)}</div></div>`;
   }
   const val = vacio(key, actual[key]) ? "" : actual[key];
+  if (key === "modalidad"){
+    const lista = ordenAlfa([...MODALIDADES, val].filter(Boolean));
+    return `<div class="${cls}"><label>${label}</label><select data-key="modalidad"><option value="">Sin dato</option>${
+      lista.map(m => `<option value="${esc(m)}"${m === val ? " selected" : ""}>${esc(m)}</option>`).join("")
+    }<option value="${OTRA_MODALIDAD}">+ Agregar otra modalidad…</option></select>
+    <input id="modalidadNueva" placeholder="Nombre de la modalidad nueva" style="margin-top:8px" hidden></div>`;
+  }
   if (key === "barrio"){
     // Sin localidad se escribe a mano; con localidad pasa a ser un desplegable (ver modoBarrio).
     return `<div class="${cls}"><label>${label}</label><div id="barrioBox"><input data-key="barrio" value="${esc(val)}"></div>
@@ -708,6 +715,11 @@ function renderFicha(editando){
     $("cancelarBtn").onclick = () => actual.id ? abrirRegistro(actual.id) : ($("fichaCard").hidden = true);
     $("guardarBtn").onclick = guardar;
     prepararHijos();
+    const selMod = $("ficha").querySelector('[data-key="modalidad"]');
+    selMod.addEventListener("change", () => {
+      $("modalidadNueva").hidden = selMod.value !== OTRA_MODALIDAD;
+      if (!$("modalidadNueva").hidden) $("modalidadNueva").focus();
+    });
     const selLoc = $("ficha").querySelector('[data-key="localidad"]');
     if (selLoc) selLoc.addEventListener("change", () => { completarDeptoProvincia(selLoc.value); modoBarrio(selLoc.value, ""); });
     if (selLoc && selLoc.value) modoBarrio(selLoc.value, actual.barrio);
@@ -719,6 +731,22 @@ function renderFicha(editando){
   } else {
     $("editarBtn").onclick = () => renderFicha(true);
   }
+}
+
+/* Modalidades delictivas: las de base más las que se agreguen, guardadas en meta/modalidades. */
+const OTRA_MODALIDAD = "__otra__";
+let MODALIDADES = ["ARREBATADOR","CAÑERO","CUENTISTA","ESCRUCHANTE","INHIBIDOR","MECHERA","MOTOCHORRO",
+  "NARCOMENUDISTA","OPORTUNISTA","PUNGUISTA","VIOLÍN"];
+async function cargarModalidades(){
+  try {
+    const s = await getDoc(doc(db, "meta", "modalidades"));
+    if (s.exists()) MODALIDADES = ordenAlfa([...MODALIDADES, ...(s.data().lista || [])]);
+  } catch (e) { /* quedan las de base */ }
+}
+async function recordarModalidad(m){
+  if (!m || MODALIDADES.includes(m)) return;
+  MODALIDADES = ordenAlfa([...MODALIDADES, m]);
+  try { await setDoc(doc(db, "meta", "modalidades"), { lista: arrayUnion(m) }, { merge: true }); } catch (e) { /* queda en esta sesión */ }
 }
 
 /* Hijos: se muestran hasta el último cargado (mínimo uno) y el resto se agrega con el botón. */
@@ -874,6 +902,11 @@ async function guardar(){
     const igual = (BARRIOS[rec.localidad] || []).find(b => up(b) === up(nuevo));
     rec.barrio = igual || nuevo;
   }
+  if (rec.modalidad === OTRA_MODALIDAD){
+    const nueva = up($("modalidadNueva").value);
+    if (!nueva) return setSt("Escribí el nombre de la modalidad nueva.", "err");
+    rec.modalidad = MODALIDADES.find(m => sinAcentos(m) === sinAcentos(nueva)) || nueva;
+  }
   rec.numDoc = sinPuntos(rec.numDoc);   // el documento se guarda siempre sin puntos
   if (!rec.apellido) return setSt("Falta el apellido.", "err");
   if (!rec.nombre)   return setSt("Falta el nombre.", "err");
@@ -897,6 +930,7 @@ async function guardar(){
     if (actual.id){
       await setDoc(doc(db, COLECCION, actual.id), data);
       recordarBarrio(data.localidad, data.barrio);
+      recordarModalidad(data.modalidad);
       await abrirRegistro(actual.id);
       $("fstatus").textContent = "Registro actualizado."; $("fstatus").className = "status ok";
     } else {
@@ -913,6 +947,7 @@ async function guardar(){
       }
       await setDoc(doc(db, COLECCION, id), data);
       recordarBarrio(data.localidad, data.barrio);
+      recordarModalidad(data.modalidad);
       await abrirRegistro(id);
       $("fstatus").textContent = "Registro creado."; $("fstatus").className = "status ok";
     }

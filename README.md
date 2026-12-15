@@ -26,7 +26,7 @@ La `apiKey` de Firebase en un sitio web **no es secreta**. Lo que protege los da
 
 Los datos están en la colección `padron` y el ID de cada documento es el **número de documento** (si un número está repetido entre personas distintas, el ID es `número_tipo_sexo`). Se va cargando con `migrar.py` (19.000 registros por día en el plan gratis). La app trabaja únicamente con lo que hay en `padron`; la colección vieja `personas` ya no se usa.
 
-Campos: apellido, nombre, sexo, apodo, tipoDoc, numDoc, fnac, ffall, edad, barrio, modulo, escalera, calle, domNum, piso, domDepto, localidad, depto, provincia, apellidoPadre, nombresPadre, padreVive, apellidoMadre, nombresMadre, madreVive, apellidoHijo1…apellidoHijo10, nombresHijo1…nombresHijo10 (del 3 en adelante solo si tienen datos), profesion, telefono, obs.
+Campos: apellido, nombre, sexo, apodo, tipoDoc, numDoc, fnac, ffall, edad, barrio, modulo, escalera, calle, domNum, piso, domDepto, localidad, depto, provincia, apellidoPadre, nombresPadre, padreVive, apellidoMadre, nombresMadre, madreVive, apellidoHijo1…apellidoHijo10, nombresHijo1…nombresHijo10 (del 3 en adelante solo si tienen datos), profesion, telefono, obs, modalidad.
 
 ## Ficha
 
@@ -41,6 +41,8 @@ Se guardan en el documento `meta/filtros` (`localidades`, `departamentos`, `prov
 Al elegir la **localidad** en el formulario se completan solos el **departamento** y la **provincia**, con los que ya tienen otras personas de esa localidad en la base (se pueden cambiar a mano).
 
 En el formulario, con una localidad elegida, el **barrio** es un desplegable con los barrios de esa localidad, con la opción **Agregar otro barrio**. La lista se arma la primera vez (~1 lectura por barrio distinto), queda en `meta/barrios_<localidad>` y se rehace con **Actualizar barrios**.
+
+La **modalidad delictiva** es un desplegable con las modalidades habituales y la opción **Agregar otra modalidad**; las agregadas quedan en `meta/modalidades`.
 
 Si una persona ya tiene un valor que no figura en la lista, la ficha lo conserva al editar. En un registro nuevo hay que elegir el tipo de documento.
 
