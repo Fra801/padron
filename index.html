@@ -137,7 +137,7 @@
       <div class="searchbar">
         <label class="inp">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input id="dni" type="text" inputmode="numeric" placeholder="Buscar por DNI" autocomplete="off">
+          <input id="dni" type="text" inputmode="decimal" placeholder="Buscar por DNI" autocomplete="off">
         </label>
         <button class="btn primary" id="dniBtn">Buscar</button>
       </div>
@@ -192,7 +192,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { initializeFirestore, collection, query, where, orderBy, limit, getDocs, getDoc, doc, addDoc, setDoc }
+import { initializeFirestore, collection, query, where, orderBy, limit, getDocs, getDoc, doc, addDoc, setDoc, updateDoc, arrayUnion, documentId }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 /* ====== 1) PEGÁ ACÁ TU CONFIG DE FIREBASE (Configuración del proyecto > Tus apps > Web) ====== */
@@ -227,9 +227,9 @@ const OPC_VIVE = ["SI","NO"];
 const SECCIONES = [
   { t: "Datos personales", c: [["apellido","Apellido/s"],["nombre","Nombre/s"],["sexo","Sexo"],["apodo","Apodo"],
       ["tipoDoc","Tipo de doc."],["numDoc","N° de doc."],["fnac","Fec. de nac."],["edad","Edad"],["ffall","Fec. de fallec."]] },
-  { t: "Domicilio", c: [["barrio","Barrio"],["modulo","Módulo"],["escalera","Escalera"],["calle","Calle"],
+  { t: "Domicilio", c: [["localidad","Localidad"],["barrio","Barrio"],["modulo","Módulo"],["escalera","Escalera"],["calle","Calle"],
       ["domNum","N° de domicilio"],["piso","Piso"],["domDepto","Dpto. del domicilio"],
-      ["localidad","Localidad"],["depto","Departamento"],["provincia","Provincia"]] },
+      ["depto","Departamento"],["provincia","Provincia"]] },
   { t: "Padre", c: [["apellidoPadre","Apellido/s"],["nombresPadre","Nombre/s"],["padreVive","¿Vive?"]] },
   { t: "Madre", c: [["apellidoMadre","Apellido/s"],["nombresMadre","Nombre/s"],["madreVive","¿Vive?"]] },
   { t: "Hijos", c: [["apellidoHijo1","Apellido/s hijo/a 1"],["nombresHijo1","Nombre/s hijo/a 1"],
@@ -498,6 +498,28 @@ async function porPrefijo(campo, prefijo, max, localidad){
   return snap.docs.map(mapDoc);
 }
 
+/* ---------- Acentos ----------
+   Firestore compara letra por letra, así que se consulta cada forma posible de escribir lo buscado:
+   sin acentos y con un acento (o diéresis) por palabra. La Ñ no se toca. */
+const ACENTOS = { A:["Á"], E:["É"], I:["Í"], O:["Ó"], U:["Ú","Ü"] };
+const sinAcentos = s => up(s).normalize("NFC").replace(/[ÁÉÍÓÚÜ]/g, c => c.normalize("NFD")[0]);
+function variantes(texto){
+  let out = [""];
+  for (const parte of sinAcentos(texto).split(/(\s+)/)){
+    const formas = [parte];
+    [...parte].forEach((c, i) => (ACENTOS[c] || []).forEach(a => formas.push(parte.slice(0, i) + a + parte.slice(i + 1))));
+    // Con textos muy largos se deja de combinar, para no disparar cientos de consultas.
+    const usar = out.length * formas.length <= 120 ? formas : [parte];
+    out = out.flatMap(x => usar.map(f => x + f));
+  }
+  return [...new Set([up(texto).normalize("NFC"), ...out])];
+}
+async function porPrefijoSinAcentos(campo, texto, max, localidad){
+  const tandas = await Promise.all(variantes(texto).map(v => porPrefijo(campo, v, max, localidad)));
+  const todos = [...new Map(tandas.flat().map(r => [r.id, r])).values()];
+  return todos.sort((a, b) => sinAcentos(a[campo]).localeCompare(sinAcentos(b[campo]), "es")).slice(0, max);
+}
+
 async function porCalleExacta(calle, localidad, max){
   const snap = await getDocs(query(collection(db, COLECCION),
     where("localidad", "==", localidad), where("calle", "==", calle), limit(max)));
@@ -505,12 +527,21 @@ async function porCalleExacta(calle, localidad, max){
     (Number(digitos(a.domNum)) || 0) - (Number(digitos(b.domNum)) || 0) || up(a.apellido).localeCompare(up(b.apellido), "es"));
 }
 
+const sinPuntos = s => String(s || "").replace(/[.\s-]/g, "");
+// El ID del documento es el número sin puntos: buscando también por ID aparecen los guardados con puntos.
+async function porId(prefijo, max){
+  const snap = await getDocs(query(collection(db, COLECCION), where(documentId(), ">=", prefijo),
+    where(documentId(), "<=", prefijo + "\uf8ff"), orderBy(documentId()), limit(max)));
+  return snap.docs.map(mapDoc);
+}
+
 async function buscarDNI(){
-  const v = $("dni").value.replace(/[.\s-]/g, "");
+  const v = sinPuntos($("dni").value).toUpperCase();
   if (!v) return;
   mostrarCargando();
   try {
-    const rows = await porPrefijo("numDoc", v, 100);
+    const [porNumero, porClave] = await Promise.all([porPrefijo("numDoc", v, 100), porId(v, 100)]);
+    const rows = [...new Map([...porNumero, ...porClave].map(r => [r.id, r])).values()];
     renderResultados(rows, { max: 100 });
   } catch (e) { renderError(e); }
 }
@@ -531,14 +562,14 @@ async function buscarAvanzada(){
     // Se consulta por el campo que haya cargado (apellido, luego nombre, luego calle); el resto se filtra acá.
     // La calle se busca por prefijo: hay que escribirla como empieza en la base (ej. "BELGRANO").
     // Con la calle elegida del desplegable se busca exactamente esa calle.
-    let rows = ap ? await porPrefijo("apellido", ap, TOPE, loc)
-             : no ? await porPrefijo("nombre", no, TOPE, loc)
+    let rows = ap ? await porPrefijoSinAcentos("apellido", ap, TOPE, loc)
+             : no ? await porPrefijoSinAcentos("nombre", no, TOPE, loc)
              : calleSel ? await porCalleExacta(calleSel, loc, TOPE)
-             :      await porPrefijo("calle", dom, TOPE, loc);
+             :      await porPrefijoSinAcentos("calle", dom, TOPE, loc);
     const llegoAlTope = rows.length >= TOPE;
-    if (ap && no) rows = rows.filter(r => up(r.nombre).startsWith(no));
+    if (ap && no) rows = rows.filter(r => sinAcentos(r.nombre).startsWith(sinAcentos(no)));
     if (calleSel && (ap || no)) rows = rows.filter(r => r.calle === calleSel);
-    else if (dom && (ap || no)) rows = rows.filter(r => up(r.calle).includes(dom));
+    else if (dom && (ap || no)) rows = rows.filter(r => sinAcentos(r.calle).includes(sinAcentos(dom)));
     if (sexo) rows = rows.filter(r => up(r.sexo) === sexo);
     if (eMin !== -Infinity || eMax !== Infinity){
       // Si no se pudo saber la edad (sin fecha de nacimiento), no se descarta a la persona.
@@ -621,6 +652,11 @@ function campo(key, label, editando, opts = {}){
     return `<div class="${opts.full ? "full" : ""}"><label>${label}</label><div class="v">${esc(v)}</div></div>`;
   }
   const val = vacio(key, actual[key]) ? "" : actual[key];
+  if (key === "barrio"){
+    // Sin localidad se escribe a mano; con localidad pasa a ser un desplegable (ver modoBarrio).
+    return `<div class="${cls}"><label>${label}</label><div id="barrioBox"><input data-key="barrio" value="${esc(val)}"></div>
+      <div class="hint" id="barrioMsg" style="margin:6px 0 0">Elegí la localidad para ver sus barrios.</div></div>`;
+  }
   if (key in LISTAS){
     // Desplegable con los valores que ya existen en la base. Si la persona tiene un valor que no está en la lista, se conserva.
     const lista = LISTAS[key].slice(), cur = actual[key] ?? "";
@@ -669,7 +705,8 @@ function renderFicha(editando){
     $("cancelarBtn").onclick = () => actual.id ? abrirRegistro(actual.id) : ($("fichaCard").hidden = true);
     $("guardarBtn").onclick = guardar;
     const selLoc = $("ficha").querySelector('[data-key="localidad"]');
-    if (selLoc) selLoc.addEventListener("change", () => completarDeptoProvincia(selLoc.value));
+    if (selLoc) selLoc.addEventListener("change", () => { completarDeptoProvincia(selLoc.value); modoBarrio(selLoc.value, ""); });
+    if (selLoc && selLoc.value) modoBarrio(selLoc.value, actual.barrio);
     const f = $("ficha").querySelector('[data-key="fnac"]');
     f.addEventListener("change", () => {
       const e = calcularEdad(f.value);
@@ -719,6 +756,84 @@ async function completarDeptoProvincia(loc){
   }
 }
 
+/* ---------- Barrios por localidad ----------
+   Igual que las calles: la lista se arma una vez por localidad y se guarda en meta/barrios_<localidad>. */
+const BARRIOS = {};                 // caché en memoria: localidad -> [barrios]
+const OTRO_BARRIO = "__otro__";
+let barriosPedido = 0;              // para descartar respuestas viejas
+const idBarrios = loc => "barrios_" + encodeURIComponent(String(loc).trim()).slice(0, 1400);
+
+async function barriosDeLocalidad(loc, msg, regenerar){
+  if (!regenerar && BARRIOS[loc]) return BARRIOS[loc];
+  const ref = doc(db, "meta", idBarrios(loc));
+  if (!regenerar){
+    const s = await getDoc(ref);
+    if (s.exists() && Array.isArray(s.data().barrios)) return (BARRIOS[loc] = ordenAlfa(s.data().barrios));
+  }
+  const out = [];
+  let ultimo = "";
+  while (out.length < 5000){
+    const s = await getDocs(query(collection(db, COLECCION), where("localidad", "==", loc),
+      where("barrio", ">", ultimo), orderBy("barrio"), limit(1)));
+    if (s.empty) break;
+    ultimo = s.docs[0].data().barrio;
+    if (typeof ultimo !== "string") break;
+    if (ultimo.trim()) out.push(ultimo);
+    msg.textContent = `Armando la lista de barrios… ${out.length}`;
+  }
+  const barrios = ordenAlfa(out);
+  try { await setDoc(ref, { localidad: loc, barrios }); } catch (e) { /* se usa en esta sesión */ }
+  return (BARRIOS[loc] = barrios);
+}
+
+async function modoBarrio(loc, valor, regenerar){
+  const box = $("barrioBox"), msg = $("barrioMsg");
+  if (!box) return;
+  const pedido = ++barriosPedido;
+  const vigente = () => pedido === barriosPedido && box.isConnected;
+  const manual = v => { box.innerHTML = `<input data-key="barrio" value="${esc(v)}" placeholder="Escribí el barrio">`; };
+  if (!loc){ manual(valor); msg.textContent = "Elegí la localidad para ver sus barrios."; return; }
+  box.innerHTML = '<select data-key="barrio" disabled></select>';
+  // Mientras carga, el select conserva el valor actual para que no se pierda si se guarda antes.
+  const cargando = document.createElement("option");
+  cargando.value = valor; cargando.textContent = "Cargando barrios…";
+  box.firstChild.appendChild(cargando);
+  msg.textContent = "";
+  try {
+    const barrios = await barriosDeLocalidad(loc, msg, regenerar);
+    if (!vigente()) return;
+    const lista = barrios.slice();
+    if (valor && !lista.includes(valor)) lista.unshift(valor);
+    box.innerHTML = `<select data-key="barrio"><option value="">Seleccionar…</option>${
+      lista.map(b => `<option value="${esc(b)}"${b === valor ? " selected" : ""}>${esc(String(b).trim())}</option>`).join("")
+    }<option value="${OTRO_BARRIO}">+ Agregar otro barrio…</option></select>
+    <input id="barrioNuevo" placeholder="Nombre del barrio nuevo" style="margin-top:8px" hidden>`;
+    const sel = box.querySelector("select"), nuevo = $("barrioNuevo");
+    sel.onchange = () => { nuevo.hidden = sel.value !== OTRO_BARRIO; if (!nuevo.hidden) nuevo.focus(); };
+    msg.innerHTML = esc(barrios.length ? `${barrios.length} barrios en esta localidad.` : "No hay barrios cargados para esta localidad.") +
+      ' <button type="button" class="linkbtn" id="barriosBtn">Actualizar barrios</button>';
+    $("barriosBtn").onclick = () => {
+      const v = sel.value === OTRO_BARRIO ? "" : sel.value;
+      delete BARRIOS[loc]; modoBarrio(loc, v, true);
+    };
+  } catch (e) {
+    if (!vigente()) return;
+    manual(valor);
+    const m = String(e.message || e).match(/https:\/\/console\.firebase\.google\.com\S+/);
+    if (e.code === "failed-precondition" && m){
+      msg.innerHTML = 'Para listar los barrios hace falta un índice (barrio + localidad). <a target="_blank" rel="noopener" href="' +
+        esc(m[0].replace(/[.,)]+$/, "")) + '">Crear índice</a>, esperar 1–2 minutos y volver a elegir la localidad. Mientras tanto, escribilo a mano.';
+    } else msg.textContent = "No se pudieron cargar los barrios: " + (e.message || e) + ". Escribilo a mano.";
+  }
+}
+
+// Suma el barrio a la lista guardada de la localidad. Si la lista todavía no existe, se armará completa al elegirla.
+async function recordarBarrio(loc, barrio){
+  if (!loc || !barrio) return;
+  if (BARRIOS[loc] && !BARRIOS[loc].includes(barrio)) BARRIOS[loc] = ordenAlfa([...BARRIOS[loc], barrio]);
+  try { await updateDoc(doc(db, "meta", idBarrios(loc)), { barrios: arrayUnion(barrio) }); } catch (e) { /* sin lista guardada */ }
+}
+
 function calcularEdad(str){
   const p = String(str || "").trim().split(/[\/\-]/);
   if (p.length !== 3) return "";
@@ -736,6 +851,14 @@ async function guardar(){
   const st = $("fstatus"); st.className = "status";
   const rec = {};
   $("ficha").querySelectorAll("[data-key]").forEach(i => rec[i.dataset.key] = i.tagName === "SELECT" ? i.value : i.value.trim());
+  if (rec.barrio === OTRO_BARRIO){
+    const nuevo = $("barrioNuevo").value.trim();
+    if (!nuevo) return setSt("Escribí el nombre del barrio nuevo.", "err");
+    // Si ya está en la lista (con otras mayúsculas o espacios), se usa el existente.
+    const igual = (BARRIOS[rec.localidad] || []).find(b => up(b) === up(nuevo));
+    rec.barrio = igual || nuevo;
+  }
+  rec.numDoc = sinPuntos(rec.numDoc);   // el documento se guarda siempre sin puntos
   if (!rec.apellido) return setSt("Falta el apellido.", "err");
   if (!rec.nombre)   return setSt("Falta el nombre.", "err");
   if (!rec.numDoc)   return setSt("Falta el número de documento.", "err");
@@ -754,6 +877,7 @@ async function guardar(){
   try {
     if (actual.id){
       await setDoc(doc(db, COLECCION, actual.id), data);
+      recordarBarrio(data.localidad, data.barrio);
       await abrirRegistro(actual.id);
       $("fstatus").textContent = "Registro actualizado."; $("fstatus").className = "status ok";
     } else {
@@ -769,6 +893,7 @@ async function guardar(){
         if ((await getDoc(doc(db, COLECCION, id))).exists()){ $("guardarBtn").disabled = false; return setSt("Ya existe un registro con ese documento.", "err"); }
       }
       await setDoc(doc(db, COLECCION, id), data);
+      recordarBarrio(data.localidad, data.barrio);
       await abrirRegistro(id);
       $("fstatus").textContent = "Registro creado."; $("fstatus").className = "status ok";
     }
