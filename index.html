@@ -218,18 +218,23 @@ const LISTAS = { tipoDoc: TIPOS_DOC.slice(), localidad: [], depto: [], provincia
 const MAX_HIJOS = 10;
 const NUM_HIJOS = Array.from({ length: MAX_HIJOS }, (_, i) => i + 1);
 const CAMPOS_HIJOS = NUM_HIJOS.flatMap(n => ["apellidoHijo" + n, "nombresHijo" + n]);
+const CAMPOS_CONYUGE = ["apellidoConyuge","nombresConyuge"];
+const NUM_EX = Array.from({ length: 10 }, (_, i) => i + 1);
+const CAMPOS_EX = NUM_EX.flatMap(n => ["apellidoEx" + n, "nombresEx" + n]);
 const KEYS = ["apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","edad",
   "barrio","modulo","escalera","calle","domNum","piso","domDepto","localidad","depto","provincia",
   "apellidoPadre","nombresPadre","padreVive","apellidoMadre","nombresMadre","madreVive",
-  ...CAMPOS_HIJOS,"profesion","telefono","obs","modalidad"];
+  ...CAMPOS_HIJOS,"profesion","telefono","obs","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
 const CAMPOS_MAYUS = ["apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto",
   "localidad","depto","provincia","apellidoPadre","nombresPadre","apellidoMadre","nombresMadre",
-  ...CAMPOS_HIJOS,"profesion","modalidad"];
+  ...CAMPOS_HIJOS,"profesion","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
 const OPC_VIVE = ["SI","NO"];
 // Secciones de la ficha. En la vista solo se muestran los campos con datos; al editar aparecen todos.
 const SECCIONES = [
   { t: "Datos personales", c: [["apellido","Apellido/s"],["nombre","Nombre/s"],["sexo","Sexo"],["apodo","Apodo"],
       ["tipoDoc","Tipo de doc."],["numDoc","N° de doc."],["fnac","Fec. de nac."],["edad","Edad"],["ffall","Fec. de fallec."]] },
+  { t: "Cónyuge", c: [["apellidoConyuge","Apellido/s"],["nombresConyuge","Nombre/s"]] },
+  { t: "Ex cónyuges", c: NUM_EX.flatMap(n => [["apellidoEx" + n, "Apellido/s ex cónyuge " + n], ["nombresEx" + n, "Nombre/s ex cónyuge " + n]]) },
   { t: "Domicilio", c: [["localidad","Localidad"],["barrio","Barrio"],["modulo","Módulo"],["escalera","Escalera"],["calle","Calle"],
       ["domNum","N° de domicilio"],["piso","Piso"],["domDepto","Dpto. del domicilio"],
       ["depto","Departamento"],["provincia","Provincia"]] },
@@ -699,7 +704,8 @@ function renderFicha(editando){
     <div class="data">
       ${SECCIONES.map(s => {
         const html = s.c.map(([k, l, o]) => campo(k, l, editando, o || {})).join("");
-        const mas = editando && s.t === "Hijos" ? '<div class="full"><button type="button" class="btn light" id="masHijoBtn" style="width:100%">+ Agregar hijo/a</button></div>' : "";
+        const g = editando && GRUPOS.find(g => g.t === s.t);
+        const mas = g ? `<div class="full"><button type="button" class="btn light" id="${g.boton}" style="width:100%">${g.texto}</button></div>` : "";
         return html ? `<div class="sec">${s.t}</div>${html}${mas}` : "";   // sección sin datos: no se muestra
       }).join("")}
     </div>
@@ -714,7 +720,7 @@ function renderFicha(editando){
   if (editando){
     $("cancelarBtn").onclick = () => actual.id ? abrirRegistro(actual.id) : ($("fichaCard").hidden = true);
     $("guardarBtn").onclick = guardar;
-    prepararHijos();
+    GRUPOS.forEach(prepararGrupo);
     const selMod = $("ficha").querySelector('[data-key="modalidad"]');
     selMod.addEventListener("change", () => {
       $("modalidadNueva").hidden = selMod.value !== OTRA_MODALIDAD;
@@ -749,15 +755,19 @@ async function recordarModalidad(m){
   try { await setDoc(doc(db, "meta", "modalidades"), { lista: arrayUnion(m) }, { merge: true }); } catch (e) { /* queda en esta sesión */ }
 }
 
-/* Hijos: se muestran hasta el último cargado (mínimo uno) y el resto se agrega con el botón. */
-function prepararHijos(){
-  const cajas = n => ["apellidoHijo", "nombresHijo"].map(k => $("ficha").querySelector(`[data-key="${k}${n}"]`).closest(".f"));
-  let visibles = Math.max(1, ...NUM_HIJOS.filter(n => actual["apellidoHijo" + n] || actual["nombresHijo" + n]));
+/* Hijos y ex cónyuges: se muestran hasta el último cargado (mínimo uno) y el resto se agrega con el botón. */
+const GRUPOS = [
+  { t: "Hijos", campos: ["apellidoHijo", "nombresHijo"], nums: NUM_HIJOS, boton: "masHijoBtn", texto: "+ Agregar hijo/a" },
+  { t: "Ex cónyuges", campos: ["apellidoEx", "nombresEx"], nums: NUM_EX, boton: "masExBtn", texto: "+ Agregar ex cónyuge" },
+];
+function prepararGrupo({ campos, nums, boton }){
+  const cajas = n => campos.map(k => $("ficha").querySelector(`[data-key="${k}${n}"]`).closest(".f"));
+  let visibles = Math.max(1, ...nums.filter(n => campos.some(k => actual[k + n])));
   const mostrar = () => {
-    NUM_HIJOS.forEach(n => cajas(n).forEach(c => c.hidden = n > visibles));
-    $("masHijoBtn").hidden = visibles >= MAX_HIJOS;
+    nums.forEach(n => cajas(n).forEach(c => c.hidden = n > visibles));
+    $(boton).hidden = visibles >= nums.length;
   };
-  $("masHijoBtn").onclick = () => { visibles++; mostrar(); cajas(visibles)[0].querySelector("input").focus(); };
+  $(boton).onclick = () => { visibles++; mostrar(); cajas(visibles)[0].querySelector("input").focus(); };
   mostrar();
 }
 
@@ -923,7 +933,7 @@ async function guardar(){
   });
 
   // Los hijos 3 en adelante solo se guardan si tienen datos.
-  CAMPOS_HIJOS.slice(4).forEach(k => { if (!data[k]) delete data[k]; });
+  [...CAMPOS_HIJOS.slice(4), ...CAMPOS_EX].forEach(k => { if (!data[k]) delete data[k]; });
 
   $("guardarBtn").disabled = true; setSt("Guardando…", "");
   try {
