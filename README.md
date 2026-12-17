@@ -49,3 +49,9 @@ Si una persona ya tiene un valor que no figura en la lista, la ficha lo conserva
 ## Índices de Firestore
 
 Al buscar con una localidad elegida, Firebase pide un índice compuesto (apellido + localidad, nombre + localidad, calle + localidad y barrio + localidad). La app muestra un botón **Crear índice**: confirmarlo y esperar 1–2 minutos. Es un paso único.
+
+## Ordenar direcciones
+
+Al pie de la app. **Exportar** baja los domicilios de una tanda de 19.500 personas de la localidad (agrupados, sin nombres ni DNI). **Aplicar correcciones** toma un archivo `{ localidad, tanda, reglas: [{ si, poner }] }`, muestra el antes y el después, descarga una copia y recién modifica al confirmar. **Deshacer con una copia** restaura esos valores. Los cortes entre tandas quedan en `meta/tandas_<localidad>`.
+
+Los archivos exportados y las copias no se suben a este repositorio (es público). Cada cambio es una escritura de Firestore (20.000 por día en el plan gratis, compartidas con `migrar.py`).
