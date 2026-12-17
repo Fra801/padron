@@ -934,9 +934,14 @@ async function mostrarEnlazados(id){
   pintarHijos(cajaHijos, hijos);
   if (error){ caja.textContent = "No se pudieron cargar todos los familiares enlazados: " + (error.message || error); return; }
   if (!otros.length) return;
-  caja.innerHTML = '<div class="sec">Familiares que lo tienen cargado</div>' + otros.map(({ p, rel }) =>
-    `<div class="full"><label>${esc(rel)}</label><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))}
-     <button type="button" class="linkbtn" data-ir="${esc(p.id)}">Ver ficha</button></div></div>`).join("");
+  // Cada uno va bajo su parentesco. Si esta ficha ya lo tiene enlazado por DNI en ese parentesco, no se repite.
+  const yaEsta = ({ p, rel }) => /^(Padre|Madre)/.test(rel) ? [yo.dniPadre, yo.dniMadre].includes(p.id)
+    : rel === "Cónyuge" ? yo.dniConyuge === p.id : NUM_EX.some(n => yo["dniEx" + n] === p.id);
+  const grupos = new Map();
+  otros.filter(x => !yaEsta(x)).forEach(({ p, rel }) => grupos.set(rel, [...(grupos.get(rel) || []), p]));
+  caja.innerHTML = [...grupos].map(([rel, ps]) => `<div class="sec">${esc(rel)}</div>` + ps.map(p =>
+    `<div class="full"><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))}
+     <button type="button" class="linkbtn" data-ir="${esc(p.id)}">Ver ficha</button></div></div>`).join("")).join("");
   caja.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => abrirRegistro(b.dataset.ir));
 }
 
