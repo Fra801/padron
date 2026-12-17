@@ -222,10 +222,10 @@ const CAMPOS_CONYUGE = ["apellidoConyuge","nombresConyuge"];
 const NUM_EX = Array.from({ length: 10 }, (_, i) => i + 1);
 const CAMPOS_EX = NUM_EX.flatMap(n => ["apellidoEx" + n, "nombresEx" + n]);
 const KEYS = ["apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","edad",
-  "barrio","modulo","escalera","calle","domNum","piso","domDepto","localidad","depto","provincia",
+  "barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","localidad","depto","provincia",
   "apellidoPadre","nombresPadre","padreVive","apellidoMadre","nombresMadre","madreVive",
   ...CAMPOS_HIJOS,"profesion","telefono","obs","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
-const CAMPOS_MAYUS = ["apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto",
+const CAMPOS_MAYUS = ["apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa",
   "localidad","depto","provincia","apellidoPadre","nombresPadre","apellidoMadre","nombresMadre",
   ...CAMPOS_HIJOS,"profesion","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
 const OPC_VIVE = ["SI","NO"];
@@ -237,6 +237,7 @@ const SECCIONES = [
   { t: "Ex cónyuges", c: NUM_EX.flatMap(n => [["apellidoEx" + n, "Apellido/s ex cónyuge " + n], ["nombresEx" + n, "Nombre/s ex cónyuge " + n]]) },
   { t: "Domicilio", c: [["localidad","Localidad"],["barrio","Barrio"],["modulo","Módulo"],["escalera","Escalera"],["calle","Calle"],
       ["domNum","N° de domicilio"],["piso","Piso"],["domDepto","Dpto. del domicilio"],
+      ["camino","Camino"],["parcela","Parcela"],["casa","Casa"],
       ["depto","Departamento"],["provincia","Provincia"]] },
   { t: "Padre", c: [["apellidoPadre","Apellido/s"],["nombresPadre","Nombre/s"],["padreVive","¿Vive?"]] },
   { t: "Madre", c: [["apellidoMadre","Apellido/s"],["nombresMadre","Nombre/s"],["madreVive","¿Vive?"]] },
@@ -256,8 +257,17 @@ const digitos = s => String(s || "").replace(/\D/g, "");
 const limpio = s => String(s || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 // Un campo cuenta como vacío si no tiene texto (la edad 0 es "sin dato", así se guardó en la migración).
 const vacio = (k, v) => v === "" || v == null || (k === "edad" && Number(v) === 0);
-// Domicilio corto para la lista de resultados: calle y número.
-const domCorto = r => [r.calle, r.domNum].filter(Boolean).join(" ");
+// Domicilio corto para la lista de resultados: calle y número, y los datos rurales si los hay.
+const domCorto = r => [r.calle, r.domNum, r.camino && "CAMINO " + r.camino,
+  r.parcela && "PARCELA " + r.parcela, r.casa && "CASA " + r.casa].filter(Boolean).join(" ");
+// Al editar, la localidad va primero (de ella dependen barrio, departamento y provincia);
+// al mostrar un registro va al final: localidad, departamento, provincia.
+function camposDe(s, editando){
+  if (editando || s.t !== "Domicilio") return s.c;
+  const c = s.c.filter(f => f[0] !== "localidad");
+  c.splice(c.findIndex(f => f[0] === "depto"), 0, s.c.find(f => f[0] === "localidad"));
+  return c;
+}
 
 /* ---------- Login ---------- */
 $("loginBtn").onclick = async () => {
@@ -703,7 +713,7 @@ function renderFicha(editando){
     </div>
     <div class="data">
       ${SECCIONES.map(s => {
-        const html = s.c.map(([k, l, o]) => campo(k, l, editando, o || {})).join("");
+        const html = camposDe(s, editando).map(([k, l, o]) => campo(k, l, editando, o || {})).join("");
         const g = editando && GRUPOS.find(g => g.t === s.t);
         const mas = g ? `<div class="full"><button type="button" class="btn light" id="${g.boton}" style="width:100%">${g.texto}</button></div>` : "";
         return html ? `<div class="sec">${s.t}</div>${html}${mas}` : "";   // sección sin datos: no se muestra
