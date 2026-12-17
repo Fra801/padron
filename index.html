@@ -732,7 +732,8 @@ function campo(key, label, editando, opts = {}){
   const cls = opts.full ? "f full" : "f";
   if (CAMPOS_DNI.includes(key)){
     const id = String(actual[key] || ""), num = id.split("_")[0];
-    if (!editando) return id ? `<div class="full"><label>${label}</label><div class="v">${esc(num)} <button type="button" class="linkbtn" data-ver="${esc(id)}">Ver ficha</button></div></div>` : "";
+    // En la ficha el DNI no se muestra: solo aparece el enlace, y recién cuando esa persona está en el padrón.
+    if (!editando) return id ? `<div class="full" hidden><button type="button" class="linkbtn" data-ver="${esc(id)}">Ver ficha</button></div>` : "";
     return `<div class="f full"><label>${label}</label><input data-key="${key}" data-id="${esc(id)}" value="${esc(num)}" inputmode="numeric" placeholder="Poné el DNI y se completa solo"><div class="hint" style="margin:6px 0 0"></div></div>`;
   }
   if (!editando){
@@ -822,7 +823,10 @@ function renderFicha(editando){
     });
   } else {
     $("editarBtn").onclick = () => renderFicha(true);
-    $("ficha").querySelectorAll("[data-ver]").forEach(b => b.onclick = () => verFamiliar(b.dataset.ver));
+    $("ficha").querySelectorAll("[data-ver]").forEach(b => {
+      b.onclick = () => verFamiliar(b.dataset.ver);
+      existeFamiliar(b.dataset.ver).then(si => { b.parentElement.hidden = !si; }, () => {});
+    });
     mostrarEnlazados(actual.id);
   }
   if (editando) CAMPOS_DNI.forEach(prepararDni);
@@ -868,6 +872,9 @@ function prepararDni(key){
     }, 600);
   });
 }
+async function existeFamiliar(id){
+  return (await getDoc(doc(db, COLECCION, id))).exists() || (await personasConDni(id.split("_")[0])).length > 0;
+}
 async function verFamiliar(id){
   try {
     let destino = id;
@@ -897,7 +904,7 @@ async function mostrarEnlazados(id){
     const filas = s.docs.map(mapDoc).flatMap(p => relacionesCon(p, id).map(rel => ({ p, rel })));
     if (!filas.length) return;
     caja.innerHTML = '<div class="sec">Familiares que lo tienen cargado</div>' + filas.map(({ p, rel }) =>
-      `<div class="full"><label>${esc(rel)}</label><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))} · ${esc([p.tipoDoc, p.numDoc].filter(Boolean).join(" "))}
+      `<div class="full"><label>${esc(rel)}</label><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))}
        <button type="button" class="linkbtn" data-ir="${esc(p.id)}">Ver ficha</button></div></div>`).join("");
     caja.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => abrirRegistro(b.dataset.ir));
   } catch (e) {
