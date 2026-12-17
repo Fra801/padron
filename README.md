@@ -55,3 +55,7 @@ Al buscar con una localidad elegida, Firebase pide un índice compuesto (apellid
 Al pie de la app. **Exportar** baja los domicilios de una tanda de 19.500 personas de la localidad (agrupados, sin nombres ni DNI). **Aplicar correcciones** toma un archivo `{ localidad, tanda, reglas: [{ si, poner }] }`, muestra el antes y el después, descarga una copia y recién modifica al confirmar. **Deshacer con una copia** restaura esos valores. Los cortes entre tandas quedan en `meta/tandas_<localidad>`.
 
 Los archivos exportados y las copias no se suben a este repositorio (es público). Cada cambio es una escritura de Firestore (20.000 por día en el plan gratis, compartidas con `migrar.py`).
+
+## Vínculos familiares
+
+Padre, madre, cónyuge, hijos y ex cónyuges tienen un campo **DNI**. Al escribirlo se busca en el padrón y se completan apellido y nombre. El registro guarda esos DNI (`dniPadre`, `dniMadre`, `dniConyuge`, `dniHijo1…10`, `dniEx1…10`) y la lista `vinculos`. Al abrir la ficha de una persona se consultan los registros que la tienen en `vinculos` y se muestran en **Familiares que lo tienen cargado**; no se escribe nada en el registro del familiar.

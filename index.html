@@ -242,7 +242,9 @@ const CAMPOS_HIJOS = NUM_HIJOS.flatMap(n => ["apellidoHijo" + n, "nombresHijo" +
 const CAMPOS_CONYUGE = ["apellidoConyuge","nombresConyuge"];
 const NUM_EX = Array.from({ length: 10 }, (_, i) => i + 1);
 const CAMPOS_EX = NUM_EX.flatMap(n => ["apellidoEx" + n, "nombresEx" + n]);
-const KEYS = ["apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","edad",
+// DNI de cada familiar. Se guarda el ID del registro de esa persona (el número, o número_tipo_sexo si está repetido).
+const CAMPOS_DNI = ["dniPadre","dniMadre","dniConyuge", ...NUM_HIJOS.map(n => "dniHijo" + n), ...NUM_EX.map(n => "dniEx" + n)];
+const KEYS = [...CAMPOS_DNI, "apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","edad",
   "barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km","localidad","depto","provincia",
   "apellidoPadre","nombresPadre","padreVive","apellidoMadre","nombresMadre","madreVive",
   ...CAMPOS_HIJOS,"profesion","telefono","obs","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
@@ -254,15 +256,15 @@ const OPC_VIVE = ["SI","NO"];
 const SECCIONES = [
   { t: "Datos personales", c: [["apellido","Apellido/s"],["nombre","Nombre/s"],["sexo","Sexo"],["apodo","Apodo"],
       ["tipoDoc","Tipo de doc."],["numDoc","N° de doc."],["fnac","Fec. de nac."],["edad","Edad"],["ffall","Fec. de fallec."]] },
-  { t: "Cónyuge", c: [["apellidoConyuge","Apellido/s"],["nombresConyuge","Nombre/s"]] },
-  { t: "Ex cónyuges", c: NUM_EX.flatMap(n => [["apellidoEx" + n, "Apellido/s ex cónyuge " + n], ["nombresEx" + n, "Nombre/s ex cónyuge " + n]]) },
+  { t: "Cónyuge", c: [["dniConyuge","DNI"],["apellidoConyuge","Apellido/s"],["nombresConyuge","Nombre/s"]] },
+  { t: "Ex cónyuges", c: NUM_EX.flatMap(n => [["dniEx" + n, "DNI ex cónyuge " + n], ["apellidoEx" + n, "Apellido/s ex cónyuge " + n], ["nombresEx" + n, "Nombre/s ex cónyuge " + n]]) },
   { t: "Domicilio", c: [["localidad","Localidad"],["barrio","Barrio"],["modulo","Módulo"],["escalera","Escalera"],["calle","Calle"],
       ["domNum","N° de domicilio"],["piso","Piso"],["domDepto","Dpto. del domicilio"],
       ["camino","Camino"],["parcela","Parcela"],["casa","Casa"],["ruta","Ruta"],["km","Km"],
       ["depto","Departamento"],["provincia","Provincia"]] },
-  { t: "Padre", c: [["apellidoPadre","Apellido/s"],["nombresPadre","Nombre/s"],["padreVive","¿Vive?"]] },
-  { t: "Madre", c: [["apellidoMadre","Apellido/s"],["nombresMadre","Nombre/s"],["madreVive","¿Vive?"]] },
-  { t: "Hijos", c: NUM_HIJOS.flatMap(n => [["apellidoHijo" + n, "Apellido/s hijo/a " + n], ["nombresHijo" + n, "Nombre/s hijo/a " + n]]) },
+  { t: "Padre", c: [["dniPadre","DNI"],["apellidoPadre","Apellido/s"],["nombresPadre","Nombre/s"],["padreVive","¿Vive?"]] },
+  { t: "Madre", c: [["dniMadre","DNI"],["apellidoMadre","Apellido/s"],["nombresMadre","Nombre/s"],["madreVive","¿Vive?"]] },
+  { t: "Hijos", c: NUM_HIJOS.flatMap(n => [["dniHijo" + n, "DNI hijo/a " + n], ["apellidoHijo" + n, "Apellido/s hijo/a " + n], ["nombresHijo" + n, "Nombre/s hijo/a " + n]]) },
   { t: "Otros datos", c: [["profesion","Profesión"],["telefono","Teléfono"],["modalidad","Modalidad delictiva"],["obs","Observaciones",{full:true,area:true}]] },
 ];
 
@@ -728,6 +730,11 @@ $("newBtn").onclick = () => {
 
 function campo(key, label, editando, opts = {}){
   const cls = opts.full ? "f full" : "f";
+  if (CAMPOS_DNI.includes(key)){
+    const id = String(actual[key] || ""), num = id.split("_")[0];
+    if (!editando) return id ? `<div class="full"><label>${label}</label><div class="v">${esc(num)} <button type="button" class="linkbtn" data-ver="${esc(id)}">Ver ficha</button></div></div>` : "";
+    return `<div class="f full"><label>${label}</label><input data-key="${key}" data-id="${esc(id)}" value="${esc(num)}" inputmode="numeric" placeholder="Poné el DNI y se completa solo"><div class="hint" style="margin:6px 0 0"></div></div>`;
+  }
   if (!editando){
     const v = actual[key];
     if (vacio(key, v)) return "";   // los campos sin datos no se muestran
@@ -787,6 +794,7 @@ function renderFicha(editando){
         return html ? `<div class="sec">${s.t}</div>${html}${mas}` : "";   // sección sin datos: no se muestra
       }).join("")}
     </div>
+    ${!editando && actual.id ? '<div class="data" id="enlazados"></div>' : ""}
     <div class="actions">
       ${editando
         ? `<button class="btn ghost" id="cancelarBtn">Cancelar</button><button class="btn primary" id="guardarBtn">Guardar</button>`
@@ -814,6 +822,86 @@ function renderFicha(editando){
     });
   } else {
     $("editarBtn").onclick = () => renderFicha(true);
+    $("ficha").querySelectorAll("[data-ver]").forEach(b => b.onclick = () => verFamiliar(b.dataset.ver));
+    mostrarEnlazados(actual.id);
+  }
+  if (editando) CAMPOS_DNI.forEach(prepararDni);
+}
+
+/* ---------- Vínculos familiares ----------
+   Cada registro guarda en "vinculos" los ID de los familiares que tiene cargados por DNI.
+   El camino inverso no se escribe: al abrir una ficha se buscan los registros que la nombran. */
+async function personasConDni(num){
+  const [porClave, porNumero] = await Promise.all([
+    getDoc(doc(db, COLECCION, num)),
+    getDocs(query(collection(db, COLECCION), where("numDoc", "==", num), limit(10)))]);
+  const m = new Map(porNumero.docs.map(d => [d.id, mapDoc(d)]));
+  if (porClave.exists()) m.set(porClave.id, mapDoc(porClave));
+  return [...m.values()];
+}
+function prepararDni(key){
+  const inp = $("ficha").querySelector(`[data-key="${key}"]`), msg = inp.nextElementSibling;
+  const suf = key.slice(3);
+  const completar = p => {
+    inp.dataset.id = p.id;
+    $("ficha").querySelector(`[data-key="apellido${suf}"]`).value = p.apellido;
+    $("ficha").querySelector(`[data-key="nombres${suf}"]`).value = p.nombre;
+  };
+  let pedido = 0, reloj;
+  inp.addEventListener("input", () => {
+    clearTimeout(reloj);
+    const mio = ++pedido, num = digitos(inp.value);
+    inp.dataset.id = ""; msg.textContent = "";
+    if (num.length < 6) return;
+    reloj = setTimeout(async () => {
+      msg.textContent = "Buscando en el padrón…";
+      try {
+        const ps = await personasConDni(num);
+        if (mio !== pedido) return;
+        if (!ps.length){ msg.textContent = "No está en el padrón. Podés escribir apellido y nombre a mano."; return; }
+        if (ps.length === 1){ completar(ps[0]); msg.textContent = `Encontrado: ${ps[0].apellido}, ${ps[0].nombre}`; return; }
+        msg.innerHTML = `Hay ${ps.length} personas con ese número, elegí cuál:<br>` + ps.map((p, i) =>
+          `<button type="button" class="linkbtn" data-i="${i}">${esc([p.apellido + ", " + p.nombre, p.tipoDoc, p.sexo].filter(Boolean).join(" · "))}</button>`).join("<br>");
+        msg.querySelectorAll("button").forEach(b => b.onclick = () => {
+          const p = ps[b.dataset.i]; completar(p); msg.textContent = `Elegido: ${p.apellido}, ${p.nombre}`; });
+      } catch (e) { if (mio === pedido) msg.textContent = "No se pudo buscar: " + (e.message || e); }
+    }, 600);
+  });
+}
+async function verFamiliar(id){
+  try {
+    let destino = id;
+    if (!(await getDoc(doc(db, COLECCION, id))).exists()){
+      const ps = await personasConDni(id.split("_")[0]);
+      if (!ps.length) return alert("Esa persona todavía no está en el padrón.");
+      destino = ps[0].id;
+    }
+    abrirRegistro(destino);
+  } catch (e) { alert("No se pudo abrir: " + (e.message || e)); }
+}
+// Qué es "otro" para la persona "id", según en qué campo de su ficha la puso.
+function relacionesCon(otro, id){
+  const r = [];
+  if (otro.dniPadre === id || otro.dniMadre === id) r.push(otro.sexo === "F" ? "Hija" : otro.sexo === "M" ? "Hijo" : "Hijo/a");
+  if (NUM_HIJOS.some(n => otro["dniHijo" + n] === id)) r.push(otro.sexo === "F" ? "Madre" : otro.sexo === "M" ? "Padre" : "Padre/madre");
+  if (otro.dniConyuge === id) r.push("Cónyuge");
+  if (NUM_EX.some(n => otro["dniEx" + n] === id)) r.push("Ex cónyuge");
+  return r;
+}
+async function mostrarEnlazados(id){
+  const caja = $("enlazados");
+  if (!caja || !id) return;
+  try {
+    const s = await getDocs(query(collection(db, COLECCION), where("vinculos", "array-contains", id), limit(60)));
+    if (!caja.isConnected || !actual || actual.id !== id) return;
+    const filas = s.docs.map(mapDoc).flatMap(p => relacionesCon(p, id).map(rel => ({ p, rel })));
+    if (!filas.length) return;
+    caja.innerHTML = '<div class="sec">Familiares que lo tienen cargado</div>' + filas.map(({ p, rel }) =>
+      `<div class="full"><label>${esc(rel)}</label><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))} · ${esc([p.tipoDoc, p.numDoc].filter(Boolean).join(" "))}
+       <button type="button" class="linkbtn" data-ir="${esc(p.id)}">Ver ficha</button></div></div>`).join("");
+    caja.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => abrirRegistro(b.dataset.ir));
+  } catch (e) {
+    if (caja.isConnected) caja.textContent = "No se pudieron cargar los familiares enlazados: " + (e.message || e);
   }
 }
 
@@ -835,8 +923,8 @@ async function recordarModalidad(m){
 
 /* Hijos y ex cónyuges: se muestran hasta el último cargado (mínimo uno) y el resto se agrega con el botón. */
 const GRUPOS = [
-  { t: "Hijos", campos: ["apellidoHijo", "nombresHijo"], nums: NUM_HIJOS, boton: "masHijoBtn", texto: "+ Agregar hijo/a" },
-  { t: "Ex cónyuges", campos: ["apellidoEx", "nombresEx"], nums: NUM_EX, boton: "masExBtn", texto: "+ Agregar ex cónyuge" },
+  { t: "Hijos", campos: ["dniHijo", "apellidoHijo", "nombresHijo"], nums: NUM_HIJOS, boton: "masHijoBtn", texto: "+ Agregar hijo/a" },
+  { t: "Ex cónyuges", campos: ["dniEx", "apellidoEx", "nombresEx"], nums: NUM_EX, boton: "masExBtn", texto: "+ Agregar ex cónyuge" },
 ];
 function prepararGrupo({ campos, nums, boton }){
   const cajas = n => campos.map(k => $("ficha").querySelector(`[data-key="${k}${n}"]`).closest(".f"));
@@ -995,6 +1083,12 @@ async function guardar(){
     if (!nueva) return setSt("Escribí el nombre de la modalidad nueva.", "err");
     rec.modalidad = MODALIDADES.find(m => sinAcentos(m) === sinAcentos(nueva)) || nueva;
   }
+  // Si el DNI de un familiar se resolvió contra el padrón se guarda el ID de ese registro; si no, el número.
+  $("ficha").querySelectorAll("[data-key]").forEach(i => {
+    if (!CAMPOS_DNI.includes(i.dataset.key)) return;
+    const num = digitos(i.value), id = i.dataset.id || "";
+    rec[i.dataset.key] = id && id.split("_")[0] === num ? id : num;
+  });
   rec.numDoc = sinPuntos(rec.numDoc);   // el documento se guarda siempre sin puntos
   if (!rec.apellido) return setSt("Falta el apellido.", "err");
   if (!rec.nombre)   return setSt("Falta el nombre.", "err");
@@ -1011,7 +1105,9 @@ async function guardar(){
   });
 
   // Los hijos 3 en adelante solo se guardan si tienen datos.
-  [...CAMPOS_HIJOS.slice(4), ...CAMPOS_EX].forEach(k => { if (!data[k]) delete data[k]; });
+  [...CAMPOS_HIJOS.slice(4), ...CAMPOS_EX, ...CAMPOS_DNI].forEach(k => { if (!data[k]) delete data[k]; });
+  const vinculos = [...new Set(CAMPOS_DNI.map(k => data[k]).filter(Boolean))];
+  if (vinculos.length) data.vinculos = vinculos;
 
   $("guardarBtn").disabled = true; setSt("Guardando…", "");
   try {
