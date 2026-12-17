@@ -733,6 +733,8 @@ function campo(key, label, editando, opts = {}){
   if (CAMPOS_DNI.includes(key)){
     const id = String(actual[key] || ""), num = id.split("_")[0];
     // En la ficha el DNI no se muestra: solo aparece el enlace, y recién cuando esa persona está en el padrón.
+    // Familiar escrito sin DNI: queda el lugar para el enlace, por si esa persona tiene cargada a esta por DNI.
+    if (!editando && !id) return (actual["apellido" + key.slice(3)] || actual["nombres" + key.slice(3)]) ? `<div class="full" hidden data-slot="${key}"></div>` : "";
     if (!editando) return id ? `<div class="full" hidden><button type="button" class="linkbtn" data-ver="${esc(id)}">Ver ficha</button></div>` : "";
     return `<div class="f full"><label>${label}</label><input data-key="${key}" data-id="${esc(id)}" value="${esc(num)}" inputmode="numeric" placeholder="Poné el DNI y se completa solo"><div class="hint" style="margin:6px 0 0"></div></div>`;
   }
@@ -937,8 +939,23 @@ async function mostrarEnlazados(id){
   // Cada uno va bajo su parentesco. Si esta ficha ya lo tiene enlazado por DNI en ese parentesco, no se repite.
   const yaEsta = ({ p, rel }) => /^(Padre|Madre)/.test(rel) ? [yo.dniPadre, yo.dniMadre].includes(p.id)
     : rel === "Cónyuge" ? yo.dniConyuge === p.id : NUM_EX.some(n => yo["dniEx" + n] === p.id);
+  // Si ya estaba escrito a mano (sin DNI) con el mismo apellido y nombre, se le pone el enlace ahí en vez de repetirlo.
+  const unido = ({ p, rel }) => {
+    const sufijos = rel === "Padre" || rel === "Madre" ? [rel] : rel === "Padre/madre" ? ["Padre", "Madre"]
+      : rel === "Cónyuge" ? ["Conyuge"] : NUM_EX.map(n => "Ex" + n);
+    for (const suf of sufijos){
+      if (yo["dni" + suf] || clave({ apellido: yo["apellido" + suf], nombre: yo["nombres" + suf] }) !== clave(p)) continue;
+      const lugar = $("ficha").querySelector(`[data-slot="dni${suf}"]`);
+      if (!lugar || !lugar.hidden) continue;
+      lugar.innerHTML = '<button type="button" class="linkbtn">Ver ficha</button>';
+      lugar.firstChild.onclick = () => abrirRegistro(p.id);
+      lugar.hidden = false;
+      return true;
+    }
+    return false;
+  };
   const grupos = new Map();
-  otros.filter(x => !yaEsta(x)).forEach(({ p, rel }) => grupos.set(rel, [...(grupos.get(rel) || []), p]));
+  otros.filter(x => !yaEsta(x) && !unido(x)).forEach(({ p, rel }) => grupos.set(rel, [...(grupos.get(rel) || []), p]));
   caja.innerHTML = [...grupos].map(([rel, ps]) => `<div class="sec">${esc(rel)}</div>` + ps.map(p =>
     `<div class="full"><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))}
      <button type="button" class="linkbtn" data-ir="${esc(p.id)}">Ver ficha</button></div></div>`).join("")).join("");
