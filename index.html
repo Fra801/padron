@@ -789,6 +789,7 @@ function renderFicha(editando){
     </div>
     <div class="data">
       ${SECCIONES.map(s => {
+        if (s.t === "Hijos" && !editando) return '<div id="hijosBox" style="display:contents"></div>';   // ver mostrarEnlazados
         const html = camposDe(s, editando).map(([k, l, o]) => campo(k, l, editando, o || {})).join("");
         const g = editando && GRUPOS.find(g => g.t === s.t);
         const mas = g ? `<div class="full"><button type="button" class="btn light" id="${g.boton}" style="width:100%">${g.texto}</button></div>` : "";
@@ -895,21 +896,48 @@ function relacionesCon(otro, id){
   if (NUM_EX.some(n => otro["dniEx" + n] === id)) r.push("Ex cónyuge");
   return r;
 }
+// Los hijos van en una sola lista: los cargados en esta ficha y los que la tienen a esta persona como padre o madre.
+function pintarHijos(caja, hijos){
+  if (!hijos.length){ caja.innerHTML = ""; return; }
+  caja.innerHTML = `<div class="sec">${hijos.length === 1 ? "Hijo/a" : "Hijos/as"}</div>` + hijos.map(h =>
+    `<div class="full"><label>${h.sexo === "F" ? "Hija" : h.sexo === "M" ? "Hijo" : "Hijo/a"}</label><div class="v">${esc([h.apellido, h.nombre].filter(Boolean).join(", "))}${
+      h.id ? ` <button type="button" class="linkbtn" data-ir="${esc(h.id)}">Ver ficha</button>` : ""}</div></div>`).join("");
+  caja.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => abrirRegistro(b.dataset.ir));
+}
 async function mostrarEnlazados(id){
-  const caja = $("enlazados");
+  const caja = $("enlazados"), cajaHijos = $("hijosBox"), yo = actual;
   if (!caja || !id) return;
-  try {
-    const s = await getDocs(query(collection(db, COLECCION), where("vinculos", "array-contains", id), limit(60)));
-    if (!caja.isConnected || !actual || actual.id !== id) return;
-    const filas = s.docs.map(mapDoc).flatMap(p => relacionesCon(p, id).map(rel => ({ p, rel })));
-    if (!filas.length) return;
-    caja.innerHTML = '<div class="sec">Familiares que lo tienen cargado</div>' + filas.map(({ p, rel }) =>
-      `<div class="full"><label>${esc(rel)}</label><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))}
-       <button type="button" class="linkbtn" data-ir="${esc(p.id)}">Ver ficha</button></div></div>`).join("");
-    caja.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => abrirRegistro(b.dataset.ir));
-  } catch (e) {
-    if (caja.isConnected) caja.textContent = "No se pudieron cargar los familiares enlazados: " + (e.message || e);
+  const propios = NUM_HIJOS.map(n => ({ dni: yo["dniHijo" + n], apellido: yo["apellidoHijo" + n], nombre: yo["nombresHijo" + n] }))
+    .filter(h => h.dni || h.apellido || h.nombre);
+  pintarHijos(cajaHijos, propios.filter(h => h.apellido || h.nombre));
+  let error = null;
+  const [inversos] = await Promise.all([
+    getDocs(query(collection(db, COLECCION), where("vinculos", "array-contains", id), limit(60)))
+      .then(s => s.docs.map(mapDoc), e => { error = e; return []; }),
+    ...propios.map(async h => {
+      if (!h.dni) return;
+      try {
+        const s = await getDoc(doc(db, COLECCION, h.dni));
+        const p = s.exists() ? mapDoc(s) : (await personasConDni(String(h.dni).split("_")[0]))[0];
+        if (p) Object.assign(h, { id: p.id, sexo: p.sexo, apellido: p.apellido, nombre: p.nombre });
+      } catch (e) { error = e; }
+    })]);
+  if (!caja.isConnected || actual !== yo) return;
+  const clave = h => sinAcentos(h.apellido) + "|" + sinAcentos(h.nombre);
+  const hijos = propios.filter(h => h.apellido || h.nombre), otros = [];
+  for (const p of inversos) for (const rel of relacionesCon(p, id)){
+    if (!/^Hij/.test(rel)){ otros.push({ p, rel }); continue; }
+    const ya = hijos.find(h => h.id === p.id) || hijos.find(h => !h.id && clave(h) === clave(p));
+    if (ya) Object.assign(ya, { id: p.id, sexo: p.sexo });
+    else hijos.push({ id: p.id, sexo: p.sexo, apellido: p.apellido, nombre: p.nombre });
   }
+  pintarHijos(cajaHijos, hijos);
+  if (error){ caja.textContent = "No se pudieron cargar todos los familiares enlazados: " + (error.message || error); return; }
+  if (!otros.length) return;
+  caja.innerHTML = '<div class="sec">Familiares que lo tienen cargado</div>' + otros.map(({ p, rel }) =>
+    `<div class="full"><label>${esc(rel)}</label><div class="v">${esc([p.apellido, p.nombre].filter(Boolean).join(", "))}
+     <button type="button" class="linkbtn" data-ir="${esc(p.id)}">Ver ficha</button></div></div>`).join("");
+  caja.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => abrirRegistro(b.dataset.ir));
 }
 
 /* Modalidades delictivas: las de base más las que se agreguen, guardadas en meta/modalidades. */
