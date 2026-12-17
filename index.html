@@ -160,6 +160,8 @@
         </div>
         <div class="f" style="margin-top:12px"><label>Barrio</label>
           <input id="qBarrio" autocomplete="off" placeholder="Escribí el barrio (ej. GUIDO)">
+          <select id="qBarrioSel" hidden><option value="">Todos los barrios</option></select>
+          <div class="hint" id="qBarrioMsg" style="margin:6px 0 0"></div>
         </div>
         <div class="sep">Acotar resultados</div>
         <div class="grid2">
@@ -464,7 +466,39 @@ async function callesDeLocalidad(loc, msg, regenerar){
   return (CALLES[loc] = calles);
 }
 
+/* Con una localidad elegida, el barrio de la búsqueda se elige de un desplegable (misma lista que usa el formulario). */
+let qBarrioPedido = 0;
+async function modoBarrioBusqueda(regenerar){
+  const loc = $("qLoc").value, sel = $("qBarrioSel"), inp = $("qBarrio"), msg = $("qBarrioMsg");
+  const pedido = ++qBarrioPedido;
+  msg.textContent = "";
+  sel.innerHTML = '<option value="">Todos los barrios</option>';
+  if (!loc){ sel.hidden = true; sel.disabled = false; inp.hidden = false; return; }
+  inp.hidden = true; inp.value = "";
+  sel.hidden = false; sel.disabled = true;
+  sel.innerHTML = '<option value="">Cargando barrios…</option>';
+  try {
+    const barrios = await barriosDeLocalidad(loc, msg, regenerar);
+    if (pedido !== qBarrioPedido) return;
+    sel.innerHTML = '<option value="">Todos los barrios</option>' +
+      barrios.map(b => `<option value="${esc(b)}">${esc(String(b).trim())}</option>`).join("");
+    msg.innerHTML = esc(barrios.length ? `${barrios.length} barrios en esta localidad.` : "No hay barrios cargados para esta localidad.") +
+      ' <button type="button" class="linkbtn" id="qBarriosBtn">Actualizar barrios</button>';
+    $("qBarriosBtn").onclick = () => { delete BARRIOS[loc]; modoBarrioBusqueda(true); };
+  } catch (e) {
+    if (pedido !== qBarrioPedido) return;
+    sel.hidden = true; inp.hidden = false;
+    const m = String(e.message || e).match(/https:\/\/console\.firebase\.google\.com\S+/);
+    if (e.code === "failed-precondition" && m){
+      msg.innerHTML = 'Para listar los barrios hace falta un índice (barrio + localidad). <a target="_blank" rel="noopener" href="' +
+        esc(m[0].replace(/[.,)]+$/, "")) + '">Crear índice</a>, esperar 1–2 minutos y volver a elegir la localidad.';
+    } else msg.textContent = "No se pudieron cargar los barrios: " + (e.message || e);
+  }
+  if (pedido === qBarrioPedido) sel.disabled = false;
+}
+
 async function modoCalle(regenerar){
+  modoBarrioBusqueda(regenerar);
   const loc = $("qLoc").value, sel = $("qCalle"), msg = $("callesMsg");
   const pedido = ++callesPedido;
   msg.textContent = "";
@@ -565,6 +599,12 @@ async function porCalleExacta(calle, localidad, max){
     (Number(digitos(a.domNum)) || 0) - (Number(digitos(b.domNum)) || 0) || up(a.apellido).localeCompare(up(b.apellido), "es"));
 }
 
+async function porBarrioExacto(barrio, localidad, max){
+  const snap = await getDocs(query(collection(db, COLECCION),
+    where("localidad", "==", localidad), where("barrio", "==", barrio), limit(max)));
+  return snap.docs.map(mapDoc).sort((a, b) => up(a.apellido).localeCompare(up(b.apellido), "es"));
+}
+
 const sinPuntos = s => String(s || "").replace(/[.\s-]/g, "");
 // El ID del documento es el número sin puntos: buscando también por ID aparecen los guardados con puntos.
 async function porId(prefijo, max){
@@ -588,7 +628,9 @@ async function buscarAvanzada(){
   const loc = $("qLoc").value;
   const calleSel = loc ? $("qCalle").value : "";   // calle elegida del desplegable (valor exacto de la base)
   const ap = up($("qApellido").value), no = up($("qNombre").value), dom = loc ? up(calleSel) : up($("qDom").value);
-  const bar = up($("qBarrio").value);
+  const conLista = !!loc && !$("qBarrioSel").hidden;
+  const barrioSel = conLista ? $("qBarrioSel").value : "";   // valor exacto de la base
+  const bar = conLista ? up(barrioSel) : up($("qBarrio").value);
   const sexo = $("qSexo").value;
   const eMin = $("qEdadMin").value !== "" ? parseInt($("qEdadMin").value, 10) : -Infinity;
   const eMax = $("qEdadMax").value !== "" ? parseInt($("qEdadMax").value, 10) :  Infinity;
@@ -605,12 +647,14 @@ async function buscarAvanzada(){
              : no ? await porPrefijoSinAcentos("nombre", no, TOPE, loc)
              : calleSel ? await porCalleExacta(calleSel, loc, TOPE)
              : dom ? await porPrefijoSinAcentos("calle", dom, TOPE, loc)
+             : barrioSel ? await porBarrioExacto(barrioSel, loc, TOPE)
              :       await porPrefijoSinAcentos("barrio", bar, TOPE, loc);
     const llegoAlTope = rows.length >= TOPE;
     if (ap && no) rows = rows.filter(r => sinAcentos(r.nombre).startsWith(sinAcentos(no)));
     if (calleSel && (ap || no)) rows = rows.filter(r => r.calle === calleSel);
     else if (dom && (ap || no)) rows = rows.filter(r => sinAcentos(r.calle).includes(sinAcentos(dom)));
-    if (bar && (ap || no || dom)) rows = rows.filter(r => sinAcentos(r.barrio).includes(sinAcentos(bar)));
+    if (barrioSel) rows = rows.filter(r => r.barrio === barrioSel);
+    else if (bar && (ap || no || dom)) rows = rows.filter(r => sinAcentos(r.barrio).includes(sinAcentos(bar)));
     if (sexo) rows = rows.filter(r => up(r.sexo) === sexo);
     if (eMin !== -Infinity || eMax !== Infinity){
       // Si no se pudo saber la edad (sin fecha de nacimiento), no se descarta a la persona.
@@ -623,7 +667,7 @@ async function buscarAvanzada(){
 $("dniBtn").onclick = buscarDNI;
 $("dni").addEventListener("keydown", e => { if (e.key === "Enter") buscarDNI(); });
 $("advBtn").onclick = buscarAvanzada;
-["qApellido","qNombre","qDom","qBarrio","qCalle","qEdadMin","qEdadMax","qSexo","qLoc"].forEach(i =>
+["qApellido","qNombre","qDom","qBarrio","qBarrioSel","qCalle","qEdadMin","qEdadMax","qSexo","qLoc"].forEach(i =>
   $(i).addEventListener("keydown", e => { if (e.key === "Enter") buscarAvanzada(); }));
 
 /* ---------- Render resultados ---------- */

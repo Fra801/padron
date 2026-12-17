@@ -17,7 +17,7 @@ La `apiKey` de Firebase en un sitio web **no es secreta**. Lo que protege los da
 ## Búsqueda
 
 - **Principal**: por DNI (prefijo), con o sin puntos. El documento se guarda siempre sin puntos.
-- **Avanzada**: apellido, nombre, calle y/o barrio (al menos uno; el barrio se escribe a mano), más edad desde/hasta, sexo (M/F) y localidad (desplegables) para acotar.
+- **Avanzada**: apellido, nombre, calle y/o barrio (al menos uno; el barrio se escribe a mano o, con una localidad elegida, se elige de un desplegable), más edad desde/hasta, sexo (M/F) y localidad (desplegables) para acotar.
 - **Calle**: si se eligió una **localidad**, la calle se elige de un desplegable alfabético con las calles de esa localidad y se busca exactamente esa calle (resultados ordenados por número). Sin localidad, se escribe y se busca por prefijo, así que hay que escribirla como empieza en la base (ej. `BELGRANO`); si se combina con apellido o nombre, busca el texto en cualquier parte del nombre de la calle.
 - **Lista de calles**: se arma la primera vez que se elige cada localidad (~1 lectura por calle distinta) y queda guardada en `meta/calles_<localidad>`. Para rehacerla (por calles cambiadas o borradas), elegir la localidad y tocar **Actualizar calles**, debajo del desplegable. **Actualizar listas** también la rehace.
 - Los datos se buscan en MAYÚSCULAS. Apellido, nombre y calle escrita se encuentran **con o sin acentos** (GARCIA y GARCÍA dan lo mismo).
