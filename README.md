@@ -26,7 +26,7 @@ La `apiKey` de Firebase en un sitio web **no es secreta**. Lo que protege los da
 
 Los datos están en la colección `padron` y el ID de cada documento es el **número de documento** (si un número está repetido entre personas distintas, el ID es `número_tipo_sexo`). Se va cargando con `migrar.py` (19.000 registros por día en el plan gratis). La app trabaja únicamente con lo que hay en `padron`; la colección vieja `personas` ya no se usa.
 
-Campos: apellido, nombre, sexo, apodo, tipoDoc, numDoc, fnac, ffall, edad, barrio, modulo, escalera, calle, domNum, piso, domDepto, camino, parcela, casa, localidad, depto, provincia, apellidoPadre, nombresPadre, padreVive, apellidoMadre, nombresMadre, madreVive, apellidoHijo1…apellidoHijo10, nombresHijo1…nombresHijo10 (del 3 en adelante solo si tienen datos), profesion, telefono, obs, modalidad, apellidoConyuge, nombresConyuge, apellidoEx1…apellidoEx10, nombresEx1…nombresEx10 (los de ex cónyuges solo si tienen datos).
+Campos: apellido, nombre, sexo, apodo, tipoDoc, numDoc, fnac, ffall, edad, barrio, modulo, escalera, calle, domNum, piso, domDepto, camino, parcela, casa, ruta, km, localidad, depto, provincia, apellidoPadre, nombresPadre, padreVive, apellidoMadre, nombresMadre, madreVive, apellidoHijo1…apellidoHijo10, nombresHijo1…nombresHijo10 (del 3 en adelante solo si tienen datos), profesion, telefono, obs, modalidad, apellidoConyuge, nombresConyuge, apellidoEx1…apellidoEx10, nombresEx1…nombresEx10 (los de ex cónyuges solo si tienen datos).
 
 ## Ficha
 

@@ -238,10 +238,10 @@ const CAMPOS_CONYUGE = ["apellidoConyuge","nombresConyuge"];
 const NUM_EX = Array.from({ length: 10 }, (_, i) => i + 1);
 const CAMPOS_EX = NUM_EX.flatMap(n => ["apellidoEx" + n, "nombresEx" + n]);
 const KEYS = ["apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","edad",
-  "barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","localidad","depto","provincia",
+  "barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km","localidad","depto","provincia",
   "apellidoPadre","nombresPadre","padreVive","apellidoMadre","nombresMadre","madreVive",
   ...CAMPOS_HIJOS,"profesion","telefono","obs","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
-const CAMPOS_MAYUS = ["apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa",
+const CAMPOS_MAYUS = ["apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km",
   "localidad","depto","provincia","apellidoPadre","nombresPadre","apellidoMadre","nombresMadre",
   ...CAMPOS_HIJOS,"profesion","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
 const OPC_VIVE = ["SI","NO"];
@@ -253,7 +253,7 @@ const SECCIONES = [
   { t: "Ex cónyuges", c: NUM_EX.flatMap(n => [["apellidoEx" + n, "Apellido/s ex cónyuge " + n], ["nombresEx" + n, "Nombre/s ex cónyuge " + n]]) },
   { t: "Domicilio", c: [["localidad","Localidad"],["barrio","Barrio"],["modulo","Módulo"],["escalera","Escalera"],["calle","Calle"],
       ["domNum","N° de domicilio"],["piso","Piso"],["domDepto","Dpto. del domicilio"],
-      ["camino","Camino"],["parcela","Parcela"],["casa","Casa"],
+      ["camino","Camino"],["parcela","Parcela"],["casa","Casa"],["ruta","Ruta"],["km","Km"],
       ["depto","Departamento"],["provincia","Provincia"]] },
   { t: "Padre", c: [["apellidoPadre","Apellido/s"],["nombresPadre","Nombre/s"],["padreVive","¿Vive?"]] },
   { t: "Madre", c: [["apellidoMadre","Apellido/s"],["nombresMadre","Nombre/s"],["madreVive","¿Vive?"]] },
@@ -274,7 +274,7 @@ const limpio = s => String(s || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 // Un campo cuenta como vacío si no tiene texto (la edad 0 es "sin dato", así se guardó en la migración).
 const vacio = (k, v) => v === "" || v == null || (k === "edad" && Number(v) === 0);
 // Domicilio corto para la lista de resultados: calle y número, y los datos rurales si los hay.
-const domCorto = r => [r.calle, r.domNum, r.camino && "CAMINO " + r.camino,
+const domCorto = r => [r.modulo && "MÓDULO " + r.modulo, r.calle, r.ruta && "RUTA " + r.ruta, r.km && "KM " + r.km, r.domNum, r.camino && "CAMINO " + r.camino,
   r.parcela && "PARCELA " + r.parcela, r.casa && "CASA " + r.casa].filter(Boolean).join(" ");
 // Al editar, la localidad va primero (de ella dependen barrio, departamento y provincia);
 // al mostrar un registro va al final: localidad, departamento, provincia.
@@ -1001,7 +1001,7 @@ async function guardar(){
    Archivo de correcciones: { localidad, tanda, reglas: [ { si: {campo: valor exacto}, poner: {campo: valor nuevo} } ] }
    A cada persona se le aplica la primera regla cuyo "si" coincide entero. */
 const TANDA = 19500;
-const CAMPOS_DIR = ["barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa"];
+const CAMPOS_DIR = ["barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km"];
 const idTandas = loc => "tandas_" + encodeURIComponent(String(loc).trim()).slice(0, 1400);
 const txt = v => String(v ?? "");
 async function leerCortes(loc){
