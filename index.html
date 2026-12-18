@@ -915,6 +915,10 @@ function pintarFamilia(lista){
   for (const [grupo, titulo] of Object.entries(GRUPOS_FAM)){
     const caja = $("ficha").querySelector(`[data-fam="${grupo}"]`);
     const fs = lista.filter(f => f.grupo === grupo && (f.apellido || f.nombre));
+    if (grupo === "hijos"){   // por DNI de menor a mayor (los mayores primero); sin DNI, al final
+      const num = f => { const n = Number(String(f.id || f.dni || "").split("_")[0]); return n > 0 ? n : Infinity; };
+      fs.sort((x, y) => num(x) === num(y) ? 0 : num(x) < num(y) ? -1 : 1);
+    }
     caja.innerHTML = !fs.length ? "" : `<div class="sec">${titulo(fs.length)}</div>` + fs.map(f =>
       `<div class="full"><label>${esc(etiquetaFam(f))}</label><div class="v">${esc([f.apellido, f.nombre].filter(Boolean).join(", "))}${
         f.vive === "NO" ? (f.rol === "Madre" ? " (fallecida)" : " (fallecido)") : ""}${
