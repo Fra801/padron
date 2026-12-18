@@ -10,7 +10,7 @@
   :root{
     --bg:#f3f5f9; --panel:#fff; --border:#e2e8f0; --ink:#0f172a; --soft:#64748b;
     --brand:#2563eb; --brand-d:#1d4ed8; --brand-soft:#eff4ff; --navy:#0f2447;
-    --ok:#15803d; --err:#b91c1c; --r:14px;
+    --ok:#15803d; --err:#b91c1c; --fall:#9d174d; --r:14px;
   }
   *{box-sizing:border-box}
   body{margin:0;font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
@@ -66,6 +66,7 @@
   .item + .item{margin-top:8px}
   .item:hover{border-color:var(--brand);background:var(--brand-soft)}
   .item .n{font-weight:600;font-size:14px}
+  .fallecido, .item .fallecido, .item:hover .fallecido{color:var(--fall)}
   .item .m{font-size:12px;color:var(--soft);margin-top:2px}
   .tag{font-size:11.5px;font-weight:600;background:var(--brand-soft);color:var(--brand-d);border-radius:8px;padding:4px 9px;white-space:nowrap}
   .empty{text-align:center;color:var(--soft);font-size:14px;padding:22px 8px}
@@ -244,18 +245,20 @@ const NUM_EX = Array.from({ length: 10 }, (_, i) => i + 1);
 const CAMPOS_EX = NUM_EX.flatMap(n => ["apellidoEx" + n, "nombresEx" + n]);
 // DNI de cada familiar. Se guarda el ID del registro de esa persona (el número, o número_tipo_sexo si está repetido).
 const CAMPOS_DNI = ["dniPadre","dniMadre","dniConyuge", ...NUM_HIJOS.map(n => "dniHijo" + n), ...NUM_EX.map(n => "dniEx" + n)];
-const KEYS = [...CAMPOS_DNI, "apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","edad",
+const KEYS = [...CAMPOS_DNI, "apellido","nombre","sexo","apodo","tipoDoc","numDoc","fnac","ffall","modoFallecimiento","edad",
   "barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km","localidad","depto","provincia",
   "apellidoPadre","nombresPadre","padreVive","apellidoMadre","nombresMadre","madreVive",
   ...CAMPOS_HIJOS,"profesion","telefono","obs","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
-const CAMPOS_MAYUS = ["apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km",
+const CAMPOS_MAYUS = ["modoFallecimiento","apellido","nombre","sexo","apodo","barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km",
   "localidad","depto","provincia","apellidoPadre","nombresPadre","apellidoMadre","nombresMadre",
   ...CAMPOS_HIJOS,"profesion","modalidad",...CAMPOS_CONYUGE,...CAMPOS_EX];
 const OPC_VIVE = ["SI","NO"];
+const MODOS_FALLECIMIENTO = ["ENFERMEDAD","MUERTE NATURAL","ACCIDENTE DE TRÁNSITO","ACCIDENTE LABORAL","ACCIDENTE DOMÉSTICO",
+  "HOMICIDIO","SUICIDIO","AHOGAMIENTO","INCENDIO","SOBREDOSIS","SE DESCONOCE","OTRO"];
 // Secciones de la ficha. En la vista solo se muestran los campos con datos; al editar aparecen todos.
 const SECCIONES = [
   { t: "Datos personales", c: [["apellido","Apellido/s"],["nombre","Nombre/s"],["sexo","Sexo"],["apodo","Apodo"],
-      ["tipoDoc","Tipo de doc."],["numDoc","N° de doc."],["fnac","Fec. de nac."],["edad","Edad"],["ffall","Fec. de fallec."]] },
+      ["tipoDoc","Tipo de doc."],["numDoc","N° de doc."],["fnac","Fec. de nac."],["edad","Edad"],["ffall","Fec. de fallec."],["modoFallecimiento","Modo de fallecimiento"]] },
   { t: "Cónyuge", c: [["dniConyuge","DNI"],["apellidoConyuge","Apellido/s"],["nombresConyuge","Nombre/s"]] },
   { t: "Ex cónyuges", c: NUM_EX.flatMap(n => [["dniEx" + n, "DNI ex cónyuge " + n], ["apellidoEx" + n, "Apellido/s ex cónyuge " + n], ["nombresEx" + n, "Nombre/s ex cónyuge " + n]]) },
   { t: "Domicilio", c: [["localidad","Localidad"],["barrio","Barrio"],["modulo","Módulo"],["escalera","Escalera"],["calle","Calle"],
@@ -699,8 +702,8 @@ function renderResultados(rows, { max, aviso }){
   h += shown.map(r => `
     <div class="item" data-id="${esc(r.id)}">
       <div>
-        <div class="n">${esc([r.apellido, r.nombre].filter(Boolean).join(", ") || "(sin nombre)")}${r.apodo ? ` <span style="color:var(--soft);font-weight:500">“${esc(r.apodo)}”</span>` : ""}</div>
-        <div class="m">${esc([!vacio("edad", r.edad) ? r.edad + " años" : "", domCorto(r), r.localidad].filter(Boolean).join(" · "))}</div>
+        <div class="n${r.ffall ? " fallecido" : ""}">${esc([r.apellido, r.nombre].filter(Boolean).join(", ") || "(sin nombre)")}${r.apodo ? ` <span style="color:var(--soft);font-weight:500">“${esc(r.apodo)}”</span>` : ""}</div>
+        <div class="m${r.ffall ? " fallecido" : ""}">${esc([!vacio("edad", r.edad) ? r.edad + " años" : "", domCorto(r), r.localidad].filter(Boolean).join(" · "))}</div>
       </div>
       <span class="tag">${esc([r.tipoDoc, r.numDoc].filter(Boolean).join(" "))}</span>
     </div>`).join("");
@@ -759,6 +762,12 @@ function campo(key, label, editando, opts = {}){
     return `<div class="${cls}"><label>${label}</label><div id="barrioBox"><input data-key="barrio" value="${esc(val)}"></div>
       <div class="hint" id="barrioMsg" style="margin:6px 0 0">Elegí la localidad para ver sus barrios.</div></div>`;
   }
+  if (key === "modoFallecimiento"){
+    // Solo aparece si la persona tiene fecha de fallecimiento (ver renderFicha).
+    const lista = MODOS_FALLECIMIENTO.slice(); if (val && !lista.includes(val)) lista.unshift(val);
+    return `<div class="${cls}" id="modoBox"${actual.ffall ? "" : " hidden"}><label>${label}</label><select data-key="modoFallecimiento"><option value="">Seleccionar…</option>${
+      lista.map(v => `<option value="${esc(v)}"${v === val ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></div>`;
+  }
   if (key in LISTAS){
     // Desplegable con los valores que ya existen en la base. Si la persona tiene un valor que no está en la lista, se conserva.
     const lista = LISTAS[key].slice(), cur = actual[key] ?? "";
@@ -781,7 +790,7 @@ function renderFicha(editando){
   $("ficha").innerHTML = `
     <div class="ficha-top">
       <div>
-        <h2>${esc(nombre)}</h2>
+        <h2 class="${actual.ffall ? "fallecido" : ""}">${esc(nombre)}</h2>
         <div class="chips">
           ${(actual.tipoDoc || actual.numDoc) ? `<span class="chip">${esc([actual.tipoDoc, actual.numDoc].filter(Boolean).join(" "))}</span>` : ""}
           <span class="chip ${actual.id ? "saved" : "new"}">${actual.id ? "Registrado" : "Nuevo"}</span>
@@ -820,6 +829,8 @@ function renderFicha(editando){
     const selLoc = $("ficha").querySelector('[data-key="localidad"]');
     if (selLoc) selLoc.addEventListener("change", () => { completarDeptoProvincia(selLoc.value); modoBarrio(selLoc.value, ""); });
     if (selLoc && selLoc.value) modoBarrio(selLoc.value, actual.barrio);
+    const ff = $("ficha").querySelector('[data-key="ffall"]');
+    ff.addEventListener("input", () => { $("modoBox").hidden = !ff.value.trim(); });
     const f = $("ficha").querySelector('[data-key="fnac"]');
     f.addEventListener("change", () => {
       const e = calcularEdad(f.value);
@@ -915,13 +926,14 @@ function pintarFamilia(lista){
   for (const [grupo, titulo] of Object.entries(GRUPOS_FAM)){
     const caja = $("ficha").querySelector(`[data-fam="${grupo}"]`);
     const fs = lista.filter(f => f.grupo === grupo && (f.apellido || f.nombre));
+    const murio = f => f.vive === "NO" || !!f.ffall;
     if (grupo === "hijos"){   // por DNI de menor a mayor (los mayores primero); sin DNI, al final
       const num = f => { const n = Number(String(f.id || f.dni || "").split("_")[0]); return n > 0 ? n : Infinity; };
       fs.sort((x, y) => num(x) === num(y) ? 0 : num(x) < num(y) ? -1 : 1);
     }
     caja.innerHTML = !fs.length ? "" : `<div class="sec">${titulo(fs.length)}</div>` + fs.map(f =>
-      `<div class="full"><label>${esc(etiquetaFam(f))}</label><div class="v">${esc([f.apellido, f.nombre].filter(Boolean).join(", "))}${
-        f.vive === "NO" ? (f.rol === "Madre" ? " (fallecida)" : " (fallecido)") : ""}${
+      `<div class="full"><label>${esc(etiquetaFam(f))}</label><div class="v${murio(f) ? " fallecido" : ""}">${esc([f.apellido, f.nombre].filter(Boolean).join(", "))}${
+        murio(f) ? (f.rol === "Madre" || (f.grupo === "hijos" && f.sexo === "F") ? " (fallecida)" : " (fallecido)") : ""}${
         f.id ? ` <button type="button" class="linkbtn" data-ir="${esc(f.id)}">Ver ficha</button>` : ""}</div></div>`).join("");
     caja.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => abrirRegistro(b.dataset.ir));
   }
@@ -946,7 +958,7 @@ async function mostrarEnlazados(id){
       try {
         const s = await getDoc(doc(db, COLECCION, f.dni));
         const p = s.exists() ? mapDoc(s) : (await personasConDni(String(f.dni).split("_")[0]))[0];
-        if (p) Object.assign(f, { id: p.id, sexo: p.sexo, apellido: p.apellido, nombre: p.nombre });
+        if (p) Object.assign(f, { id: p.id, sexo: p.sexo, ffall: p.ffall, apellido: p.apellido, nombre: p.nombre });
       } catch (e) { error = e; }
     })]);
   if (actual !== yo || !$("ficha").querySelector('[data-fam="hijos"]')) return;
@@ -956,8 +968,8 @@ async function mostrarEnlazados(id){
     const posibles = lista.filter(f => f.grupo === grupo && (grupo !== "padres" || rel === "Padre/madre" || f.rol === rel));
     // Si ya está (enlazado, o escrito a mano con el mismo apellido y nombre) no se repite.
     const ya = posibles.find(f => f.id === p.id) || posibles.find(f => !f.id && !f.dni && clave(f) === clave(p));
-    if (ya) Object.assign(ya, { id: p.id, sexo: p.sexo });
-    else lista.push({ grupo, rol: rel, id: p.id, sexo: p.sexo, apellido: p.apellido, nombre: p.nombre });
+    if (ya) Object.assign(ya, { id: p.id, sexo: p.sexo, ffall: p.ffall });
+    else lista.push({ grupo, rol: rel, id: p.id, sexo: p.sexo, ffall: p.ffall, apellido: p.apellido, nombre: p.nombre });
   }
   pintarFamilia(lista);
   if (error){ $("fstatus").textContent = "No se pudieron cargar todos los familiares enlazados: " + (error.message || error); $("fstatus").className = "status err"; }
@@ -1162,7 +1174,8 @@ async function guardar(){
     else data[k] = rec[k] || "";
   });
 
-  // Los hijos 3 en adelante solo se guardan si tienen datos.
+  if (!data.ffall) data.modoFallecimiento = "";   // sin fecha de fallecimiento no hay modo
+  // Mantiene el estilo solo se guardan si tienen datos.
   [...CAMPOS_HIJOS.slice(4), ...CAMPOS_EX, ...CAMPOS_DNI].forEach(k => { if (!data[k]) delete data[k]; });
   const vinculos = [...new Set(CAMPOS_DNI.map(k => data[k]).filter(Boolean))];
   if (vinculos.length) data.vinculos = vinculos;

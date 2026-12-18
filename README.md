@@ -59,3 +59,8 @@ Los archivos exportados y las copias no se suben a este repositorio (es público
 ## Vínculos familiares
 
 Padre, madre, cónyuge, hijos y ex cónyuges tienen un campo **DNI**. Al escribirlo se busca en el padrón y se completan apellido y nombre. El registro guarda esos DNI (`dniPadre`, `dniMadre`, `dniConyuge`, `dniHijo1…10`, `dniEx1…10`) y la lista `vinculos`. Al abrir la ficha de una persona se consultan los registros que la tienen en `vinculos` y se muestran junto con los cargados en la ficha, bajo Padres, Cónyuge, Ex cónyuges o Hijos/as; no se escribe nada en el registro del familiar. En la ficha esos DNI no se muestran: aparece **Ver ficha** solo si el familiar está en el padrón (si todavía no está, se enlaza solo cuando se cree su registro).
+
+
+## Fallecidos
+
+Las personas con fecha de fallecimiento se muestran con el nombre en color bordó (ficha, resultados y familiares). Con fecha de fallecimiento aparece el campo **Modo de fallecimiento** (desplegable: enfermedad, muerte natural, accidente de tránsito, accidente laboral, accidente doméstico, homicidio, suicidio, ahogamiento, incendio, sobredosis, se desconoce, otro). Si se borra la fecha, el modo se borra al guardar.
