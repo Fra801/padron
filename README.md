@@ -63,4 +63,4 @@ Padre, madre, cónyuge, hijos y ex cónyuges tienen un campo **DNI**. Al escribi
 
 ## Fallecidos
 
-Las personas con fecha de fallecimiento se muestran con el nombre en color bordó (ficha, resultados y familiares). Con fecha de fallecimiento aparece el campo **Modo de fallecimiento** (desplegable: enfermedad, muerte natural, accidente de tránsito, accidente laboral, accidente doméstico, homicidio, suicidio, ahogamiento, incendio, sobredosis, se desconoce, otro). Si se borra la fecha, el modo se borra al guardar.
+Las personas con fecha de fallecimiento se muestran con el nombre en color bordó (ficha, resultados y familiares). Con fecha de fallecimiento aparece el campo **Modo de fallecimiento** (desplegable: infarto, ACV, varios cánceres, neumonía, COVID-19, insuficiencias, enfermedad (otra), muerte natural, accidente de tránsito, accidente laboral, accidente doméstico, homicidio, suicidio, ahogamiento, incendio, sobredosis, se desconoce, otro). Si se borra la fecha, el modo se borra al guardar.
