@@ -842,7 +842,7 @@ function campo(key, label, editando, opts = {}){
       lista.map(v => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(String(v).trim())}</option>`).join("")}</select></div>`;
   }
   if (key === "padreVive" || key === "madreVive"){
-    return `<div class="${cls}"><label>${label}</label><select data-key="${key}"><option value="">Sin dato</option>${
+    return `<div class="${cls}" data-vivebox="${key}"><label>${label}</label><select data-key="${key}"><option value="">Sin dato</option>${
       OPC_VIVE.map(t => `<option ${actual[key] === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
   }
   if (opts.area) return `<div class="${cls}"><label>${label}</label><textarea rows="2" data-key="${key}">${esc(val)}</textarea></div>`;
@@ -931,7 +931,16 @@ async function personasConDni(num){
 function prepararDni(key){
   const inp = $("ficha").querySelector(`[data-key="${key}"]`), msg = inp.nextElementSibling;
   const suf = key.slice(3);
+  // Si el padre/madre está en el padrón, su estado sale de su propio registro: no se pregunta "¿Vive?".
+  const caja = key === "dniPadre" ? "padreVive" : key === "dniMadre" ? "madreVive" : null;
+  const ocultarVive = si => {
+    if (!caja) return;
+    const b = $("ficha").querySelector(`[data-vivebox="${caja}"]`); if (!b) return;
+    b.hidden = si; if (si) b.querySelector("select").value = "";
+  };
+  if (caja && inp.dataset.id) existeFamiliar(inp.dataset.id).then(ocultarVive, () => {});
   const completar = p => {
+    ocultarVive(true);
     inp.dataset.id = p.id;
     $("ficha").querySelector(`[data-key="apellido${suf}"]`).value = p.apellido;
     $("ficha").querySelector(`[data-key="nombres${suf}"]`).value = p.nombre;
@@ -940,7 +949,7 @@ function prepararDni(key){
   inp.addEventListener("input", () => {
     clearTimeout(reloj);
     const mio = ++pedido, num = digitos(inp.value);
-    inp.dataset.id = ""; msg.textContent = "";
+    inp.dataset.id = ""; msg.textContent = ""; ocultarVive(false);
     if (num.length < 6) return;
     reloj = setTimeout(async () => {
       msg.textContent = "Buscando en el padrón…";
@@ -1028,7 +1037,7 @@ async function mostrarEnlazados(id){
       try {
         const s = await getDoc(doc(db, COLECCION, f.dni));
         const p = s.exists() ? mapDoc(s) : (await personasConDni(String(f.dni).split("_")[0]))[0];
-        if (p) Object.assign(f, { id: p.id, sexo: p.sexo, ffall: p.ffall, apellido: p.apellido, nombre: p.nombre });
+        if (p) Object.assign(f, { vive: "", id: p.id, sexo: p.sexo, ffall: p.ffall, apellido: p.apellido, nombre: p.nombre });
       } catch (e) { error = e; }
     })]);
   if (actual !== yo || !$("ficha").querySelector('[data-fam="hijos"]')) return;
