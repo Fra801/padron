@@ -100,6 +100,61 @@
   .gbtn:hover{background:#f8fafc}
   [hidden]{display:none!important}
   @media(max-width:520px){.grid3{grid-template-columns:1fr 1fr}.grid3 .f:last-child{grid-column:1/-1}.data{gap:14px 10px}.data .v{font-size:14px}}
+  /* ===== Estética 2.0 ===== */
+  body{background:radial-gradient(1200px 500px at 50% -120px,#dbe6ff 0,transparent 70%),var(--bg);-webkit-font-smoothing:antialiased}
+  .hero{position:relative;overflow:hidden}
+  .hero::before,.hero::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+  .hero::before{width:320px;height:320px;right:-80px;top:-140px;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 70%)}
+  .hero::after{width:260px;height:260px;left:-90px;bottom:-150px;background:radial-gradient(circle,rgba(125,170,255,.35),transparent 70%)}
+  .hero-in{position:relative;z-index:1}
+  .logo{background:linear-gradient(145deg,rgba(255,255,255,.3),rgba(255,255,255,.08));border:1px solid rgba(255,255,255,.28);box-shadow:0 6px 18px rgba(0,0,0,.18);letter-spacing:.5px}
+  .card{box-shadow:0 1px 2px rgba(15,36,71,.05),0 14px 34px rgba(15,36,71,.10);animation:up .35s ease-out both}
+  @keyframes up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .btn{box-shadow:0 1px 2px rgba(15,36,71,.08)}
+  .btn.primary{background:linear-gradient(180deg,#3b82f6,#2563eb);box-shadow:0 6px 16px rgba(37,99,235,.32)}
+  .btn.primary:hover{background:linear-gradient(180deg,#2f74ee,#1d4ed8);transform:translateY(-1px)}
+  .btn:active{transform:scale(.98)}
+  .item{position:relative;padding-left:12px;gap:12px;justify-content:flex-start}
+  .item>div:nth-child(2){flex:1;min-width:0}
+  .item .tag{margin-left:auto}
+  .item:hover{transform:translateX(3px);box-shadow:0 6px 18px rgba(37,99,235,.12)}
+  .item .n{overflow:hidden;text-overflow:ellipsis}
+  .av{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px;
+      letter-spacing:.5px;background:linear-gradient(145deg,var(--a1),var(--a2));box-shadow:0 4px 10px rgba(15,36,71,.18)}
+  .av.big{width:62px;height:62px;font-size:22px;box-shadow:0 8px 20px rgba(15,36,71,.25),0 0 0 4px #fff}
+  .av.muerto{background:linear-gradient(145deg,#9ca3af,#6b7280);filter:saturate(.7)}
+  .ficha-top{align-items:center;border-bottom:0;padding-bottom:6px;margin-bottom:10px}
+  .ficha-id{display:flex;gap:14px;align-items:center;min-width:0}
+  .ficha-top h2{font-size:21px;letter-spacing:-.2px}
+  .chip{border-radius:999px}
+  .chip.dead{background:#fce7f3;color:var(--fall)}
+  .data .sec{display:flex;align-items:center;gap:8px;border-bottom:0;padding:8px 10px;margin:10px -4px 0;border-radius:10px;
+      background:linear-gradient(90deg,var(--brand-soft),transparent);letter-spacing:1px}
+  .data .sec::before{content:"";width:4px;height:14px;border-radius:4px;background:linear-gradient(180deg,#3b82f6,#1e3a8a)}
+  .data .v{font-weight:500}
+  .data>div:not(.sec):not(.full) ,.data>.full{animation:up .3s ease-out both}
+  .linkbtn{text-decoration:none;background:var(--brand-soft);padding:3px 10px;border-radius:999px;font-size:12.5px}
+  .linkbtn:hover{background:#dfe9ff}
+  .close{width:34px;height:34px;border-radius:50%;background:#f1f5f9}
+  .close:hover{background:#e2e8f0}
+  .f input:hover,.f select:hover,.f textarea:hover{border-color:#cbd5e1}
+
+  /* Modo oscuro (sigue la configuración del teléfono) */
+  @media(prefers-color-scheme:dark){
+    :root{--bg:#0b1220;--panel:#121b2e;--border:#24304a;--ink:#e6ecf8;--soft:#93a1bb;--brand-soft:#16264a;--brand:#4c8dff;--brand-d:#8db4ff;--fall:#f472b6}
+    body{background:radial-gradient(1200px 500px at 50% -120px,#13264d 0,transparent 70%),var(--bg)}
+    .card{box-shadow:0 1px 2px rgba(0,0,0,.4),0 14px 34px rgba(0,0,0,.35)}
+    .inp,.item,.f input,.f select,.f textarea,.btn.ghost,.gbtn{background:#0f1830;color:var(--ink)}
+    .inp input{color:var(--ink)}
+    .btn.light:hover,.linkbtn:hover{background:#1d3566}
+    .item:hover{background:#16264a}
+    .close{background:#1b2742;color:var(--ink)} .close:hover{background:#24304a}
+    .av.big{box-shadow:0 8px 20px rgba(0,0,0,.45),0 0 0 4px #121b2e}
+    .chip.new{background:#3a2e12;color:#f5c97a} .chip.saved{background:#12331f;color:#6ee7a0} .chip.dead{background:#3b1230}
+    .warn{background:#3a2e12;color:#f5c97a}
+    .data .v.empty{color:#51607c}
+  }
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -704,6 +759,7 @@ function renderResultados(rows, { max, aviso }){
   if (aviso) h += `<div class="warn">${esc(aviso)}</div>`;
   h += shown.map(r => `
     <div class="item" data-id="${esc(r.id)}">
+      ${avatar(r)}
       <div>
         <div class="n${r.ffall ? " fallecido" : ""}">${esc([r.apellido, r.nombre].filter(Boolean).join(", ") || "(sin nombre)")}${r.apodo ? ` <span style="color:var(--soft);font-weight:500">“${esc(r.apodo)}”</span>` : ""}</div>
         <div class="m${r.ffall ? " fallecido" : ""}">${esc([!vacio("edad", r.edad) ? r.edad + " años" : "", domCorto(r), r.localidad].filter(Boolean).join(" · "))}</div>
@@ -715,6 +771,13 @@ function renderResultados(rows, { max, aviso }){
 }
 
 /* ---------- Ficha ---------- */
+const AV_COLORES = [["#3b82f6","#1e3a8a"],["#8b5cf6","#4c1d95"],["#0ea5e9","#075985"],["#14b8a6","#115e59"],["#f59e0b","#b45309"],["#ec4899","#9d174d"],["#22c55e","#166534"],["#ef4444","#991b1b"]];
+function avatar(r, grande){
+  const ini = ((r.apellido || "").trim()[0] || "") + ((r.nombre || "").trim()[0] || "");
+  const h = [...String(r.numDoc || r.apellido || "")].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const [a1, a2] = AV_COLORES[h % AV_COLORES.length];
+  return `<div class="av${grande ? " big" : ""}${r.ffall ? " muerto" : ""}" style="--a1:${a1};--a2:${a2}">${esc(ini.toUpperCase() || "?")}</div>`;
+}
 let actual = null;
 
 async function abrirRegistro(id){
@@ -792,11 +855,15 @@ function renderFicha(editando){
   $("fichaCard").hidden = false;
   $("ficha").innerHTML = `
     <div class="ficha-top">
-      <div>
+      <div class="ficha-id">
+        ${avatar(actual, true)}
+        <div>
         <h2 class="${actual.ffall ? "fallecido" : ""}">${esc(nombre)}</h2>
         <div class="chips">
           ${(actual.tipoDoc || actual.numDoc) ? `<span class="chip">${esc([actual.tipoDoc, actual.numDoc].filter(Boolean).join(" "))}</span>` : ""}
           <span class="chip ${actual.id ? "saved" : "new"}">${actual.id ? "Registrado" : "Nuevo"}</span>
+          ${actual.ffall ? `<span class="chip dead">${actual.sexo === "F" ? "Fallecida" : "Fallecido"}</span>` : ""}
+        </div>
         </div>
       </div>
       <button class="close" id="cerrarFicha" title="Cerrar">×</button>
