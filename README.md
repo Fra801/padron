@@ -60,7 +60,7 @@ Los archivos exportados y las copias no se suben a este repositorio (es público
 
 ## Vínculos familiares
 
-Padre, madre, cónyuge, hijos y ex cónyuges tienen un campo **DNI**. Al escribirlo se busca en el padrón y se completan apellido y nombre. El registro guarda esos DNI (`dniPadre`, `dniMadre`, `dniConyuge`, `dniHijo1…10`, `dniEx1…10`) y la lista `vinculos`. Al abrir la ficha de una persona se consultan los registros que la tienen en `vinculos` y se muestran junto con los cargados en la ficha, bajo Padres, Cónyuge, Ex cónyuges o Hijos/as; no se escribe nada en el registro del familiar. En la ficha esos DNI no se muestran: aparece **Ver ficha** solo si el familiar está en el padrón (si todavía no está, se enlaza solo cuando se cree su registro).
+Padre, madre, cónyuge, hijos y ex cónyuges tienen un campo **DNI**. Al escribirlo se busca en el padrón y se completan apellido y nombre. El registro guarda esos DNI (`dniPadre`, `dniMadre`, `dniConyuge`, `dniHijo1…10`, `dniEx1…10`) y la lista `vinculos`. Al abrir la ficha de una persona se consultan los registros que la tienen en `vinculos` y se muestran junto con los cargados en la ficha, bajo Padres, Cónyuge, Ex cónyuges o Hijos/as; Para padres e hijos no se escribe nada en el registro del familiar. Cónyuge y ex cónyuges sí se guardan en los dos registros: al guardar uno se completa (o se quita) en el otro, sin pisar a un cónyuge distinto ya cargado; si la otra persona se crea después, los trae al crearla. En la ficha esos DNI no se muestran: aparece **Ver ficha** solo si el familiar está en el padrón (si todavía no está, se enlaza solo cuando se cree su registro).
 
 
 ## Fallecidos

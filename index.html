@@ -268,7 +268,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { initializeFirestore, collection, query, where, orderBy, limit, getDocs, getDoc, doc, addDoc, setDoc, updateDoc, arrayUnion, documentId, startAfter, writeBatch, deleteDoc }
+import { initializeFirestore, collection, query, where, orderBy, limit, getDocs, getDoc, doc, addDoc, setDoc, updateDoc, arrayUnion, deleteField, documentId, startAfter, writeBatch, deleteDoc }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 /* ====== 1) PEGÁ ACÁ TU CONFIG DE FIREBASE (Configuración del proyecto > Tus apps > Web) ====== */
@@ -1214,6 +1214,87 @@ function calcularEdad(str){
   return e >= 0 ? String(e) : "";
 }
 
+/* ---------- Cónyuge y ex cónyuges: se anotan en los dos registros ---------- */
+const nombreIgual = (a1, n1, a2, n2) => sinAcentos(up(a1) + "|" + up(n1)) === sinAcentos(up(a2) + "|" + up(n2));
+const vinculosDe = x => [...new Set(CAMPOS_DNI.map(k => x[k]).filter(Boolean))];
+// Devuelve el registro del otro con los datos de "yo" puestos (o quitados) y un aviso si no se pudo.
+function anotarPareja(otro, yo, ahora, antes){
+  const o = { ...otro };
+  let aviso = "";
+  const quien = [o.apellido, o.nombre].filter(Boolean).join(", ");
+  const soyYo = suf => o["dni" + suf] === yo.id ||
+    (!o["dni" + suf] && nombreIgual(o["apellido" + suf], o["nombres" + suf], yo.apellido, yo.nombre));
+  const ponerme = suf => { o["dni" + suf] = yo.id; o["apellido" + suf] = yo.apellido; o["nombres" + suf] = yo.nombre; };
+  const quitar = suf => { delete o["dni" + suf]; o["apellido" + suf] = ""; o["nombres" + suf] = ""; };
+  if (ahora.conyuge){
+    const libre = !o.dniConyuge && !o.apellidoConyuge && !o.nombresConyuge;
+    if (libre || soyYo("Conyuge")) ponerme("Conyuge");
+    else aviso = `${quien} ya tiene otro cónyuge cargado: revisá su ficha.`;
+  } else if (o.dniConyuge === yo.id && (ahora.ex || antes.conyuge)) quitar("Conyuge");
+  if (ahora.ex){
+    const n = NUM_EX.find(n => soyYo("Ex" + n)) ?? NUM_EX.find(n => !o["dniEx" + n] && !o["apellidoEx" + n] && !o["nombresEx" + n]);
+    if (n) ponerme("Ex" + n); else aviso = `${quien} no tiene lugar para otro ex cónyuge.`;
+  } else if (antes.ex) NUM_EX.forEach(n => { if (o["dniEx" + n] === yo.id) quitar("Ex" + n); });
+  o.vinculos = vinculosDe(o);
+  return { o, aviso };
+}
+// ID del registro al que apunta un DNI cargado (null si no está en el padrón o hay varios con ese número).
+async function registroDe(ref){
+  if (!ref) return null;
+  if ((await getDoc(doc(db, COLECCION, ref))).exists()) return ref;
+  const ps = await personasConDni(String(ref).split("_")[0]);
+  return ps.length === 1 ? ps[0].id : null;
+}
+async function parejasDe(x){
+  const m = new Map();
+  for (const [campo, tipo] of [["dniConyuge", "conyuge"], ...NUM_EX.map(n => ["dniEx" + n, "ex"])]){
+    const id = await registroDe(x[campo]);
+    if (id) m.set(id, { ...m.get(id), [tipo]: true });
+  }
+  return m;
+}
+// Al crear un registro: trae los cónyuges y ex cónyuges que otros ya habían cargado con su DNI.
+async function traerParejas(id, data){
+  const s = await getDocs(query(collection(db, COLECCION), where("vinculos", "array-contains", id), limit(60)));
+  for (const d of s.docs){
+    const p = d.data();
+    const poner = suf => { data["dni" + suf] = d.id; data["apellido" + suf] = p.apellido || ""; data["nombres" + suf] = p.nombre || ""; };
+    const es = suf => data["dni" + suf] === d.id || (!data["dni" + suf] && nombreIgual(data["apellido" + suf], data["nombres" + suf], p.apellido, p.nombre));
+    if (p.dniConyuge === id && (es("Conyuge") || (!data.dniConyuge && !data.apellidoConyuge && !data.nombresConyuge))) poner("Conyuge");
+    if (NUM_EX.some(n => p["dniEx" + n] === id)){
+      const n = NUM_EX.find(n => es("Ex" + n)) ?? NUM_EX.find(n => !data["dniEx" + n] && !data["apellidoEx" + n] && !data["nombresEx" + n]);
+      if (n) poner("Ex" + n);
+    }
+  }
+  const v = vinculosDe(data);
+  if (v.length) data.vinculos = v;
+}
+// Después de guardar: actualiza el registro de cada cónyuge o ex cónyuge (los de ahora y los que se quitaron).
+async function actualizarParejas(id, data, anterior){
+  const yo = { id, apellido: data.apellido, nombre: data.nombre };
+  const [ahora, antes] = await Promise.all([parejasDe(data), parejasDe(anterior)]);
+  const avisos = [];
+  for (const otroId of new Set([...ahora.keys(), ...antes.keys()])){
+    if (otroId === id) continue;
+    const ref = doc(db, COLECCION, otroId), s = await getDoc(ref);
+    if (!s.exists()) continue;
+    const previo = s.data();
+    const { o, aviso } = anotarPareja(previo, yo, ahora.get(otroId) || {}, antes.get(otroId) || {});
+    if (aviso) avisos.push(aviso);
+    const patch = {};
+    for (const k of new Set([...Object.keys(previo), ...Object.keys(o)])){
+      if (k === "vinculos" ? String(previo[k] || []) === String(o[k]) : previo[k] === o[k]) continue;
+      patch[k] = k in o ? o[k] : deleteField();
+    }
+    if (Object.keys(patch).length) await updateDoc(ref, patch);
+  }
+  return avisos;
+}
+async function guardarParejas(id, data, anterior){
+  try { return (await actualizarParejas(id, data, anterior)).join(" "); }
+  catch (e) { return "No se pudo actualizar la ficha del cónyuge o ex cónyuge: " + (e.message || e) + ". Volvé a guardar para reintentar."; }
+}
+
 async function guardar(){
   const st = $("fstatus"); st.className = "status";
   const rec = {};
@@ -1260,11 +1341,13 @@ async function guardar(){
   $("guardarBtn").disabled = true; setSt("Guardando…", "");
   try {
     if (actual.id){
+      const anterior = actual;
       await setDoc(doc(db, COLECCION, actual.id), data);
+      const aviso = await guardarParejas(anterior.id, data, anterior);
       recordarBarrio(data.localidad, data.barrio);
       recordarModalidad(data.modalidad);
       await abrirRegistro(actual.id);
-      $("fstatus").textContent = "Registro actualizado."; $("fstatus").className = "status ok";
+      $("fstatus").textContent = "Registro actualizado. " + aviso; $("fstatus").className = "status " + (aviso ? "err" : "ok");
     } else {
       // El ID del documento es el número de documento (solo dígitos), igual que en la migración.
       // Si ya existe otra persona con ese número pero distinto tipo de doc., se usa número_tipo_sexo.
@@ -1277,11 +1360,13 @@ async function guardar(){
         id = `${num}_${limpio(data.tipoDoc) || "X"}_${limpio(data.sexo) || "X"}`;
         if ((await getDoc(doc(db, COLECCION, id))).exists()){ $("guardarBtn").disabled = false; return setSt("Ya existe un registro con ese documento.", "err"); }
       }
+      await traerParejas(id, data);
       await setDoc(doc(db, COLECCION, id), data);
+      const aviso = await guardarParejas(id, data, {});
       recordarBarrio(data.localidad, data.barrio);
       recordarModalidad(data.modalidad);
       await abrirRegistro(id);
-      $("fstatus").textContent = "Registro creado."; $("fstatus").className = "status ok";
+      $("fstatus").textContent = "Registro creado. " + aviso; $("fstatus").className = "status " + (aviso ? "err" : "ok");
     }
   } catch (e) {
     $("guardarBtn").disabled = false;
