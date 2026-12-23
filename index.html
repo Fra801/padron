@@ -250,8 +250,7 @@
     <details class="card" style="margin-top:14px" id="ordenar">
       <summary style="cursor:pointer;font-weight:600">Ordenar direcciones</summary>
       <div class="f" style="margin-top:12px"><label>Localidad</label><select id="oLoc"></select></div>
-      <div class="f" style="margin-top:12px"><label>Tanda (19.500 personas cada una)</label><select id="oTanda"></select></div>
-      <p class="hint" style="margin-top:10px">Exportar baja solo domicilios, sin nombres ni DNI. Aplicar usa la localidad y la tanda que vienen en el archivo de correcciones.</p>
+      <p class="hint" style="margin-top:10px">Exportar baja los domicilios de toda la localidad, sin nombres ni DNI. Aplicar usa la localidad que viene en el archivo de correcciones. Si se agota el cupo diario de Firebase, volvé a tocar el mismo botón otro día: sigue donde quedó (en este mismo navegador).</p>
       <div style="display:grid;gap:8px;margin-top:10px">
         <button class="btn primary" id="oExportar" type="button">Exportar</button>
         <button class="btn light" id="oAplicar" type="button">Aplicar correcciones</button>
@@ -419,7 +418,6 @@ function aplicarListas(d){
   modoCalle();
   actualizarMsgFiltros();
   $("oLoc").innerHTML = locs.map(l => `<option value="${esc(l)}"${up(l) === "VIEDMA" ? " selected" : ""}>${esc(String(l).trim())}</option>`).join("");
-  cargarTandas();
   $("filtrosBtn").textContent = "Actualizar listas";
 }
 function actualizarMsgFiltros(){
@@ -1292,56 +1290,66 @@ async function guardar(){
   function setSt(m, k){ st.textContent = m; st.className = "status " + k; }
 }
 /* ---------- Ordenar direcciones ----------
-   Se trabaja por tandas de 19.500 personas de una localidad, ordenadas por ID de documento.
-   El último ID de cada tanda queda en meta/tandas_<localidad>, así exportar y aplicar recorren a las mismas personas.
-   Archivo de correcciones: { localidad, tanda, reglas: [ { si: {campo: valor exacto}, poner: {campo: valor nuevo} } ] }
+   Se trabaja con la localidad completa. Lo leído (ID y domicilio) se va guardando en este navegador,
+   así una lectura que se corta por el cupo diario de Firebase sigue donde quedó.
+   Archivo de correcciones: { localidad, reglas: [ { si: {campo: valor exacto}, poner: {campo: valor nuevo} } ] }
    A cada persona se le aplica la primera regla cuyo "si" coincide entero. */
-const TANDA = 19500;
+const MAX_CAMBIOS = 19500;   // por vez: el plan gratis permite 20.000 escrituras por día
 const CAMPOS_DIR = ["barrio","modulo","escalera","calle","domNum","piso","domDepto","camino","parcela","casa","ruta","km"];
-const idTandas = loc => "tandas_" + encodeURIComponent(String(loc).trim()).slice(0, 1400);
 const txt = v => String(v ?? "");
-async function leerCortes(loc){
-  const s = await getDoc(doc(db, "meta", idTandas(loc)));
-  return s.exists() && Array.isArray(s.data().cortes) ? s.data().cortes : [];
-}
-async function cargarTandas(){
-  const loc = $("oLoc").value;
-  if (!loc) return;
-  try {
-    const n = (await leerCortes(loc)).length;
-    if (loc !== $("oLoc").value) return;
-    $("oTanda").innerHTML = Array.from({ length: n + 1 }, (_, i) =>
-      `<option value="${i + 1}"${i === n ? " selected" : ""}>Tanda ${i + 1}${i < n ? " (ya exportada)" : " (nueva)"}</option>`).join("");
-  } catch (e) { msgOrdenar("No se pudieron leer las tandas: " + (e.message || e), "err"); }
-}
-$("oLoc").addEventListener("change", cargarTandas);
 function msgOrdenar(m, k){ $("oMsg").textContent = m; $("oMsg").className = "status " + (k || ""); }
 
-async function leerTanda(loc, n){
-  const cortes = await leerCortes(loc);
-  if (n > cortes.length + 1) throw new Error("Primero hay que exportar las tandas anteriores.");
-  const hasta = cortes[n - 1];
-  let ultimo = n > 1 ? cortes[n - 2] : null;
-  const docs = [];
-  while (hasta || docs.length < TANDA){
-    const tam = hasta ? 500 : Math.min(500, TANDA - docs.length);
-    const partes = [where("localidad", "==", loc), orderBy(documentId())];
-    if (ultimo) partes.push(startAfter(ultimo));
-    const s = await getDocs(query(collection(db, COLECCION), ...partes, limit(tam)));
-    let fin = s.size < tam;
-    for (const d of s.docs){
-      docs.push({ id: d.id, data: d.data() }); ultimo = d.id;
-      if (d.id === hasta){ fin = true; break; }
+// Lectura guardada en este navegador (IndexedDB): { docs, completo } por localidad.
+function guardado(modo, op){
+  return new Promise((ok, mal) => {
+    const abrir = indexedDB.open("ordenar", 1);
+    abrir.onupgradeneeded = () => abrir.result.createObjectStore("lecturas");
+    abrir.onerror = () => mal(abrir.error);
+    abrir.onsuccess = () => {
+      const base = abrir.result, t = base.transaction("lecturas", modo), r = op(t.objectStore("lecturas"));
+      t.oncomplete = () => { base.close(); ok(r.result); };
+      t.onerror = t.onabort = () => { base.close(); mal(t.error); };
+    };
+  });
+}
+const leerGuardado = loc => guardado("readonly", s => s.get(loc));
+const guardarLectura = (loc, v) => guardado("readwrite", s => s.put(v, loc));
+const olvidar = loc => guardado("readwrite", s => s.delete(loc));
+const fila = d => {
+  const data = d.data();
+  return { id: d.id, data: Object.fromEntries(CAMPOS_DIR.map(c => [c, txt(data[c])])) };
+};
+
+async function leerLocalidad(loc){
+  let g = await leerGuardado(loc);
+  if (!g || g.completo) g = { docs: [], completo: false };
+  let sinGuardar = 0;
+  try {
+    while (!g.completo){
+      const partes = [where("localidad", "==", loc), orderBy(documentId())];
+      if (g.docs.length) partes.push(startAfter(g.docs[g.docs.length - 1].id));
+      const s = await getDocs(query(collection(db, COLECCION), ...partes, limit(500)));
+      s.docs.forEach(d => g.docs.push(fila(d)));
+      g.completo = s.size < 500;
+      msgOrdenar(`Leyendo ${loc}… ${g.docs.length} personas`);
+      if (++sinGuardar === 10){ await guardarLectura(loc, g); sinGuardar = 0; }
     }
-    msgOrdenar(`Leyendo tanda ${n}… ${docs.length} personas`);
-    if (fin) break;
+  } catch (e) {
+    await guardarLectura(loc, g);
+    throw new Error(`La lectura se cortó en ${g.docs.length} personas (${e.message || e}). Quedó guardada: volvé a tocar el botón para seguir.`);
   }
-  // Si se borró justo la persona del corte, la lectura se pasa: se descarta lo que quedó después.
-  const propios = hasta ? docs.filter(d => d.id <= hasta) : docs;
-  if (!hasta && propios.length){
-    await setDoc(doc(db, "meta", idTandas(loc)), { cortes: [...cortes, propios[propios.length - 1].id] });
+  await guardarLectura(loc, g);
+  return g.docs;
+}
+// Antes de modificar se vuelven a leer solo las personas a cambiar, por si se editaron desde la lectura.
+async function releer(loc, ids){
+  const out = [];
+  for (let i = 0; i < ids.length; i += 30){
+    const s = await getDocs(query(collection(db, COLECCION), where(documentId(), "in", ids.slice(i, i + 30))));
+    s.docs.filter(d => d.data().localidad === loc).forEach(d => out.push(fila(d)));
+    msgOrdenar(`Verificando… ${Math.min(i + 30, ids.length)} de ${ids.length}`);
   }
-  return propios;
+  return out;
 }
 function bajar(nombre, obj){
   const a = document.createElement("a");
@@ -1358,7 +1366,7 @@ function agruparDirecciones(docs){
   return [...n].map(([k, c]) => [...JSON.parse(k), c]);
 }
 function validarReglas(f){
-  if (!f || !f.localidad || !Number.isInteger(f.tanda) || f.tanda < 1 || !Array.isArray(f.reglas) || !f.reglas.length) throw new Error("No es un archivo de correcciones.");
+  if (!f || !f.localidad || !Array.isArray(f.reglas) || !f.reglas.length) throw new Error("No es un archivo de correcciones.");
   const ok = o => o && typeof o === "object" && Object.keys(o).length &&
     Object.entries(o).every(([k, v]) => CAMPOS_DIR.includes(k) && typeof v === "string");
   f.reglas.forEach((r, i) => { if (!ok(r.si) || !ok(r.poner)) throw new Error(`La regla ${i + 1} está mal formada o toca un campo que no es de dirección.`); });
@@ -1387,46 +1395,61 @@ async function escribir(loc, items){
   delete CALLES[loc]; delete BARRIOS[loc];
   await Promise.all([idCalles(loc), idBarrios(loc)].map(id => deleteDoc(doc(db, "meta", id))));
 }
-function ocupado(si){ ["oExportar","oAplicar","oRestaurar","oLoc","oTanda"].forEach(i => $(i).disabled = si); }
+function ocupado(si){ ["oExportar","oAplicar","oRestaurar","oLoc"].forEach(i => $(i).disabled = si); }
 async function tarea(f){
   ocupado(true);
   try { await f(); } catch (e) { msgOrdenar("Error: " + (e.message || e), "err"); ocupado(false); return; }
   ocupado(false);
 }
 $("oExportar").onclick = () => tarea(async () => {
-  const loc = $("oLoc").value, n = Number($("oTanda").value);
-  if (!loc || !n) throw new Error("Elegí la localidad.");
+  const loc = $("oLoc").value;
+  if (!loc) throw new Error("Elegí la localidad.");
   $("oVista").innerHTML = "";
-  const docs = await leerTanda(loc, n);
-  if (!docs.length){ msgOrdenar("No quedan personas por exportar en esta localidad.", "ok"); return; }
-  bajar(`direcciones_${up(loc)}_tanda${n}.json`, { localidad: loc, tanda: n, personas: docs.length,
+  const docs = await leerLocalidad(loc);
+  if (!docs.length){ msgOrdenar("No hay personas en esta localidad.", "ok"); return; }
+  bajar(`direcciones_${up(loc)}.json`, { localidad: loc, personas: docs.length,
     columnas: [...CAMPOS_DIR, "cantidad"], direcciones: agruparDirecciones(docs) });
-  await cargarTandas();
-  msgOrdenar(`Listo: tanda ${n}, ${docs.length} personas. Mandale a Claude el archivo que se descargó.`, "ok");
+  msgOrdenar(`Listo: ${loc} completa, ${docs.length} personas. Mandale a Claude el archivo que se descargó.`, "ok");
 });
 $("oAplicar").onclick = () => { $("oArchivo").value = ""; $("oArchivo").click(); };
 $("oArchivo").onchange = () => tarea(async () => {
   const f = JSON.parse(await $("oArchivo").files[0].text());
   validarReglas(f);
   $("oVista").innerHTML = "";
-  if (f.tanda > (await leerCortes(f.localidad)).length) throw new Error("Esa tanda todavía no fue exportada.");
-  const cambios = calcularCambios(await leerTanda(f.localidad, f.tanda), f.reglas);
-  if (!cambios.length){ msgOrdenar("No hay nada para cambiar (¿ya se aplicó?).", "ok"); return; }
-  if (cambios.length > TANDA) throw new Error("Son más cambios de los que entran en un día.");
+  const loc = f.localidad;
+  let g = await leerGuardado(loc);
+  if (!g || !g.completo){ await leerLocalidad(loc); g = await leerGuardado(loc); }
+  const previstos = calcularCambios(g.docs, f.reglas);
+  if (!previstos.length){ msgOrdenar("No hay nada para cambiar (¿ya se aplicó?). Si se cargaron personas nuevas, tocá Exportar y volvé a aplicar.", "ok"); return; }
+  // Si el resultado de una regla volviera a coincidir con otra, aplicar en varios días cambiaría dos veces.
+  const porId = new Map(g.docs.map(d => [d.id, d]));
+  const nuevos = previstos.map(c => ({ data: { ...porId.get(c.id).data, ...c.despues } }));
+  if (calcularCambios(nuevos, f.reglas).length) throw new Error("El archivo tiene reglas encadenadas (el resultado de una vuelve a coincidir con otra). Pedí que lo corrijan.");
+  const ids = previstos.slice(0, MAX_CAMBIOS).map(c => c.id);
+  const frescos = new Map((await releer(loc, ids)).map(d => [d.id, d]));
+  const pedidos = new Set(ids);
+  g.docs = g.docs.map(d => pedidos.has(d.id) ? frescos.get(d.id) : d).filter(Boolean);
+  await guardarLectura(loc, g);
+  const cambios = calcularCambios([...frescos.values()], f.reglas);
+  if (!cambios.length){ msgOrdenar("Esos registros ya habían cambiado. Volvé a aplicar el archivo para seguir.", "ok"); return; }
+  const quedan = previstos.length - ids.length;
   const ver = o => Object.entries(o).map(([k, v]) => `${k}: ${v || "(vacío)"}`).join(" · ");
   const distintos = new Map();
   cambios.forEach(c => { const k = ver(c.antes) + "|" + ver(c.despues); const x = distintos.get(k) || { c, n: 0 }; x.n++; distintos.set(k, x); });
   $("oVista").innerHTML = [...distintos.values()].map(({ c, n }) =>
     `<p style="margin:10px 0"><b>${n}</b> · Antes: ${esc(ver(c.antes))}<br>Después: ${esc(ver(c.despues))}</p>`).join("") +
     `<button class="btn primary" id="oConfirmar" type="button">Guardar copia y aplicar ${cambios.length} cambios</button>`;
-  msgOrdenar(`${f.localidad}, tanda ${f.tanda}: revisá los cambios. Todavía no se modificó nada.`);
+  msgOrdenar(`${loc}: revisá los cambios. Todavía no se modificó nada.` + (quedan ? ` Por el cupo diario van ${ids.length}; quedan ${quedan} para aplicar otro día con el mismo archivo.` : ""));
   $("oConfirmar").onclick = () => tarea(async () => {
-    bajar(`copia_${up(f.localidad)}_tanda${f.tanda}_${Date.now()}.json`,
+    bajar(`copia_${up(loc)}_${Date.now()}.json`,
       { localidad: f.localidad, copia: cambios });
     if (!confirm(`Se descargó la copia para poder deshacer. ¿Modificar ${cambios.length} registros?`)){ msgOrdenar("Cancelado, no se modificó nada."); return; }
     $("oVista").innerHTML = "";
     await escribir(f.localidad, cambios.map(c => ({ id: c.id, valores: c.despues })));
-    msgOrdenar(`Listo: ${cambios.length} registros corregidos.`, "ok");
+    const hechos = new Map(cambios.map(c => [c.id, c.despues]));
+    g.docs.forEach(d => Object.assign(d.data, hechos.get(d.id)));
+    await guardarLectura(loc, g);
+    msgOrdenar(`Listo: ${cambios.length} registros corregidos.` + (quedan ? ` Quedan ${quedan}: aplicá el mismo archivo mañana.` : ""), "ok");
   });
 });
 $("oRestaurar").onclick = () => { $("oCopia").value = ""; $("oCopia").click(); };
@@ -1435,6 +1458,7 @@ $("oCopia").onchange = () => tarea(async () => {
   if (!f || !f.localidad || !Array.isArray(f.copia) || !f.copia.every(c => c.id && c.antes && Object.keys(c.antes).every(k => CAMPOS_DIR.includes(k)))) throw new Error("No es un archivo de copia.");
   if (!confirm(`¿Volver ${f.copia.length} registros a como estaban antes?`)) return;
   $("oVista").innerHTML = "";
+  await olvidar(f.localidad);
   await escribir(f.localidad, f.copia.map(c => ({ id: c.id, valores: c.antes })));
   msgOrdenar(`Listo: ${f.copia.length} registros restaurados.`, "ok");
 });

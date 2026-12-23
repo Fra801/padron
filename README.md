@@ -52,7 +52,9 @@ Al buscar con una localidad elegida, Firebase pide un índice compuesto (apellid
 
 ## Ordenar direcciones
 
-Al pie de la app. **Exportar** baja los domicilios de una tanda de 19.500 personas de la localidad (agrupados, sin nombres ni DNI). **Aplicar correcciones** toma un archivo `{ localidad, tanda, reglas: [{ si, poner }] }`, muestra el antes y el después, descarga una copia y recién modifica al confirmar. **Deshacer con una copia** restaura esos valores. Los cortes entre tandas quedan en `meta/tandas_<localidad>`.
+Al pie de la app. **Exportar** baja los domicilios de toda la localidad (agrupados, sin nombres ni DNI). **Aplicar correcciones** toma un archivo `{ localidad, reglas: [{ si, poner }] }`, muestra el antes y el después, descarga una copia y recién modifica al confirmar. **Deshacer con una copia** restaura esos valores.
+
+Lo leído se guarda en el navegador: si se agota el cupo diario de lecturas (50.000 en el plan gratis), al tocar de nuevo el botón sigue donde quedó. Se aplican hasta 19.500 cambios por vez; el resto, otro día con el mismo archivo.
 
 Los archivos exportados y las copias no se suben a este repositorio (es público). Cada cambio es una escritura de Firestore (20.000 por día en el plan gratis, compartidas con `migrar.py`).
 
