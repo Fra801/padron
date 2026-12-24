@@ -204,11 +204,12 @@
       </button>
 
       <div class="adv" id="adv">
-        <p class="hint">Completá al menos <b>apellido</b>, <b>nombre</b>, <b>calle</b> o <b>barrio</b>. Edad, sexo y localidad sirven para acotar. Si elegís una localidad, la calle se elige de una lista.</p>
+        <p class="hint">Completá al menos <b>apellido</b>, <b>nombre</b>, <b>apodo</b>, <b>calle</b> o <b>barrio</b>. Edad, sexo y localidad sirven para acotar. Si elegís una localidad, la calle se elige de una lista.</p>
         <div class="grid2">
           <div class="f"><label>Apellido/s</label><input id="qApellido" autocomplete="off"></div>
           <div class="f"><label>Nombre/s</label><input id="qNombre" autocomplete="off"></div>
         </div>
+        <div class="f" style="margin-top:12px"><label>Apodo</label><input id="qApodo" autocomplete="off"></div>
         <div class="f" style="margin-top:12px"><label>Calle</label>
           <input id="qDom" autocomplete="off" placeholder="Escribí cómo empieza el nombre de la calle">
           <select id="qCalle" hidden><option value="">Todas las calles</option></select>
@@ -602,7 +603,7 @@ $("advToggle").onclick = () => {
   $("adv").classList.toggle("show");
 };
 $("clearAdv").onclick = () => {
-  $("qApellido").value = ""; $("qNombre").value = ""; $("qDom").value = ""; $("qBarrio").value = "";
+  $("qApellido").value = ""; $("qNombre").value = ""; $("qApodo").value = ""; $("qDom").value = ""; $("qBarrio").value = "";
   aplicarDefectos();
   $("advErr").textContent = "";
 };
@@ -689,6 +690,7 @@ async function buscarAvanzada(){
   const loc = $("qLoc").value;
   const calleSel = loc ? $("qCalle").value : "";   // calle elegida del desplegable (valor exacto de la base)
   const ap = up($("qApellido").value), no = up($("qNombre").value), dom = loc ? up(calleSel) : up($("qDom").value);
+  const apo = up($("qApodo").value);
   const conLista = !!loc && !$("qBarrioSel").hidden;
   const barrioSel = conLista ? $("qBarrioSel").value : "";   // valor exacto de la base
   const bar = conLista ? up(barrioSel) : up($("qBarrio").value);
@@ -696,26 +698,28 @@ async function buscarAvanzada(){
   const eMin = $("qEdadMin").value !== "" ? parseInt($("qEdadMin").value, 10) : -Infinity;
   const eMax = $("qEdadMax").value !== "" ? parseInt($("qEdadMax").value, 10) :  Infinity;
   $("advErr").textContent = "";
-  if (!ap && !no && !dom && !bar){ $("advErr").textContent = "Completá al menos el apellido, el nombre, la calle o el barrio."; return; }
+  if (!ap && !no && !apo && !dom && !bar){ $("advErr").textContent = "Completá al menos el apellido, el nombre, el apodo, la calle o el barrio."; return; }
 
   mostrarCargando();
   const TOPE = 1000;
   try {
-    // Se consulta por el campo que haya cargado (apellido, luego nombre, luego calle); el resto se filtra acá.
+    // Se consulta por el campo que haya cargado (apellido, luego apodo, nombre y calle); el resto se filtra acá.
     // La calle se busca por prefijo: hay que escribirla como empieza en la base (ej. "BELGRANO").
     // Con la calle elegida del desplegable se busca exactamente esa calle.
     let rows = ap ? await porPrefijoSinAcentos("apellido", ap, TOPE, loc)
+             : apo ? await porPrefijoSinAcentos("apodo", apo, TOPE, loc)
              : no ? await porPrefijoSinAcentos("nombre", no, TOPE, loc)
              : calleSel ? await porCalleExacta(calleSel, loc, TOPE)
              : dom ? await porPrefijoSinAcentos("calle", dom, TOPE, loc)
              : barrioSel ? await porBarrioExacto(barrioSel, loc, TOPE)
              :       await porPrefijoSinAcentos("barrio", bar, TOPE, loc);
     const llegoAlTope = rows.length >= TOPE;
-    if (ap && no) rows = rows.filter(r => sinAcentos(r.nombre).startsWith(sinAcentos(no)));
-    if (calleSel && (ap || no)) rows = rows.filter(r => r.calle === calleSel);
-    else if (dom && (ap || no)) rows = rows.filter(r => sinAcentos(r.calle).includes(sinAcentos(dom)));
+    if (ap && apo) rows = rows.filter(r => sinAcentos(r.apodo).includes(sinAcentos(apo)));
+    if ((ap || apo) && no) rows = rows.filter(r => sinAcentos(r.nombre).startsWith(sinAcentos(no)));
+    if (calleSel && (ap || apo || no)) rows = rows.filter(r => r.calle === calleSel);
+    else if (dom && (ap || apo || no)) rows = rows.filter(r => sinAcentos(r.calle).includes(sinAcentos(dom)));
     if (barrioSel) rows = rows.filter(r => r.barrio === barrioSel);
-    else if (bar && (ap || no || dom)) rows = rows.filter(r => sinAcentos(r.barrio).includes(sinAcentos(bar)));
+    else if (bar && (ap || apo || no || dom)) rows = rows.filter(r => sinAcentos(r.barrio).includes(sinAcentos(bar)));
     if (sexo) rows = rows.filter(r => up(r.sexo) === sexo);
     if (eMin !== -Infinity || eMax !== Infinity){
       // Si no se pudo saber la edad (sin fecha de nacimiento), no se descarta a la persona.
@@ -728,7 +732,7 @@ async function buscarAvanzada(){
 $("dniBtn").onclick = buscarDNI;
 $("dni").addEventListener("keydown", e => { if (e.key === "Enter") buscarDNI(); });
 $("advBtn").onclick = buscarAvanzada;
-["qApellido","qNombre","qDom","qBarrio","qBarrioSel","qCalle","qEdadMin","qEdadMax","qSexo","qLoc"].forEach(i =>
+["qApellido","qNombre","qApodo","qDom","qBarrio","qBarrioSel","qCalle","qEdadMin","qEdadMax","qSexo","qLoc"].forEach(i =>
   $(i).addEventListener("keydown", e => { if (e.key === "Enter") buscarAvanzada(); }));
 
 /* ---------- Render resultados ---------- */
